@@ -1,0 +1,402 @@
+---
+title: RAG & Applications
+description: Retrieval-Augmented Generation and practical applications of transformer models
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# RAG & Applications
+
+Transformers alone have limitations: they can hallucinate, have knowledge cutoffs, and cannot access private data. **Retrieval-Augmented Generation (RAG)** addresses these by connecting LLMs to external knowledge.
+
+## The Problem with Pure LLMs
+
+```python
+def llm_limitations():
+    """Why pure LLMs need augmentation"""
+    
+    problems = [
+        {
+            "issue": "Knowledge Cutoff",
+            "example": "Q: Who won the 2025 Super Bowl?\nA: I don't have information after my training cutoff.",
+            "fix": "Retrieve recent information at query time"
+        },
+        {
+            "issue": "Hallucination",
+            "example": "Q: What is the Zenith-9 protocol?\nA: The Zenith-9 protocol is a communication standard... (made up)",
+            "fix": "Ground answers in retrieved documents"
+        },
+        {
+            "issue": "No Private Data",
+            "example": "Q: What's our company's vacation policy?\nA: I don't have access to your company's policies.",
+            "fix": "Retrieve from company knowledge base"
+        },
+        {
+            "issue": "No Source Attribution",
+            "example": "Claims are made without citations",
+            "fix": "Cite retrieved source documents"
+        }
+    ]
+    
+    print("Pure LLM Limitations:\n")
+    for p in problems:
+        print(f"  {p['issue']}:")
+        print(f"    {p['example'][:70]}...")
+        print(f"    Solution: {p['fix']}\n")
+
+llm_limitations()
+```
+
+## RAG: Retrieval-Augmented Generation
+
+RAG augments LLM generation with relevant retrieved documents:
+
+```mermaid
+graph LR
+    Q["User Query"] --> EMB["Embed Query"]
+    EMB --> VS["Vector Search"]
+    
+    subgraph "Knowledge Base"
+        D1["Doc 1"]
+        D2["Doc 2"]
+        D3["Doc 3"]
+        DN["Doc N"]
+    end
+    
+    VS --> R["Top-K<br/>Retrieved Docs"]
+    
+    R --> P["Augmented Prompt:<br/>Context + Query"]
+    P --> LLM["LLM"]
+    LLM --> A["Grounded Answer<br/>with Sources"]
+    
+    D1 --> VS
+    D2 --> VS
+    DN --> VS
+    
+    style VS fill:#475569,stroke:#1e293b,color:#f8fafc
+    style LLM fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+### The RAG Pipeline
+
+```python
+import numpy as np
+
+def rag_pipeline():
+    """Complete RAG pipeline demonstration"""
+    
+    # Step 1: Knowledge Base (pre-indexed documents)
+    documents = [
+        {"title": "Transformer Architecture", 
+         "text": "The transformer uses self-attention to process all tokens in parallel. It was introduced by Vaswani et al. in 2017."},
+        {"title": "BERT Pre-training",
+         "text": "BERT uses masked language modeling (MLM) where 15% of tokens are randomly masked and the model learns to predict them."},
+        {"title": "Attention Mechanism",
+         "text": "Attention computes a weighted sum of values, where weights are determined by the compatibility of queries and keys."},
+        {"title": "GPT Architecture",
+         "text": "GPT uses a decoder-only transformer with causal masking, trained on next-token prediction."},
+        {"title": "Training LLMs",
+         "text": "Modern LLMs are trained in three stages: pre-training on web text, supervised fine-tuning, and RLHF alignment."},
+    ]
+    
+    # Step 2: Create embeddings (simplified with random vectors)
+    np.random.seed(42)
+    d = 64
+    doc_embeddings = np.random.randn(len(documents), d)
+    # Normalize
+    doc_embeddings = doc_embeddings / np.linalg.norm(doc_embeddings, axis=1, keepdims=True)
+    
+    # Step 3: Query
+    query = "How does BERT learn to understand language?"
+    query_embedding = np.random.randn(d)
+    query_embedding = query_embedding / np.linalg.norm(query_embedding)
+    
+    # Make BERT doc most similar for demo
+    doc_embeddings[1] = query_embedding + np.random.randn(d) * 0.1
+    doc_embeddings[1] /= np.linalg.norm(doc_embeddings[1])
+    doc_embeddings[2] = query_embedding + np.random.randn(d) * 0.3
+    doc_embeddings[2] /= np.linalg.norm(doc_embeddings[2])
+    
+    # Step 4: Retrieve top-K
+    similarities = doc_embeddings @ query_embedding
+    top_k = 2
+    top_indices = np.argsort(similarities)[-top_k:][::-1]
+    
+    print("RAG Pipeline:\n")
+    print(f"  Query: \"{query}\"\n")
+    
+    print("  Step 1 — Vector Search:")
+    for i in range(len(documents)):
+        marker = " ★" if i in top_indices else ""
+        print(f"    [{similarities[i]:.3f}] {documents[i]['title']}{marker}")
+    
+    # Step 5: Augment prompt
+    print(f"\n  Step 2 — Build augmented prompt:")
+    retrieved = [documents[i] for i in top_indices]
+    
+    prompt = "Answer the question based on the following context:\n\n"
+    for doc in retrieved:
+        prompt += f"[{doc['title']}]: {doc['text']}\n\n"
+    prompt += f"Question: {query}\nAnswer:"
+    
+    print(f"    Context: {len(retrieved)} retrieved documents")
+    for doc in retrieved:
+        print(f"      - {doc['title']}: \"{doc['text'][:50]}...\"")
+    
+    print(f"\n  Step 3 — LLM generates grounded answer:")
+    print(f"    \"BERT learns to understand language through masked language")
+    print(f"     modeling (MLM), where 15% of tokens are randomly masked")
+    print(f"     and the model predicts them using bidirectional context.\"")
+
+rag_pipeline()
+```
+
+## Embeddings for RAG
+
+The quality of RAG depends on **embedding quality**. Modern embedding models:
+
+```python
+def embedding_models():
+    """Compare embedding models for RAG"""
+    
+    models = [
+        ("text-embedding-ada-002",  "OpenAI",      1536,  8191,   "API"),
+        ("text-embedding-3-large",  "OpenAI",      3072,  8191,   "API"),
+        ("all-MiniLM-L6-v2",       "Sentence-T",   384,   512,    "Open"),
+        ("bge-large-en-v1.5",      "BAAI",         1024,  512,    "Open"),
+        ("E5-mistral-7b-instruct", "Microsoft",    4096,  32768,  "Open"),
+        ("nomic-embed-text-v1.5",  "Nomic",        768,   8192,   "Open"),
+    ]
+    
+    print(f"{'Model':<28} {'Provider':<14} {'Dims':>5} {'Max Tokens':>11} {'Type'}")
+    print("-" * 70)
+    for name, provider, dims, max_tok, typ in models:
+        print(f"{name:<28} {provider:<14} {dims:>5} {max_tok:>11,} {typ:>5}")
+    
+    print(f"\nKey considerations:")
+    print(f"  - Dimensions affect storage: 1M docs × 1536 dims × 4 bytes = 6 GB")
+    print(f"  - Max tokens limits chunk size")
+    print(f"  - Open models can run locally (no API costs)")
+
+embedding_models()
+```
+
+## Chunking Strategies
+
+Documents must be split into chunks for embedding and retrieval:
+
+```python
+def chunking_strategies():
+    """Different approaches to splitting documents"""
+    
+    document = """The transformer architecture was introduced in 2017 by Vaswani et al. 
+in their paper "Attention Is All You Need." The key innovation was replacing 
+recurrence with self-attention, enabling parallel processing of sequences.
+
+The architecture consists of an encoder and decoder, each with multiple layers. 
+Each layer contains multi-head attention and feed-forward networks, connected 
+by residual connections and layer normalization.
+
+BERT, introduced in 2018, uses only the encoder portion. It is pre-trained with 
+masked language modeling, where random tokens are masked and the model predicts them. 
+This enables bidirectional understanding of context."""
+    
+    strategies = [
+        {
+            "name": "Fixed-size chunks",
+            "desc": "Split every N characters/tokens",
+            "pros": "Simple, predictable",
+            "cons": "May split mid-sentence or mid-idea"
+        },
+        {
+            "name": "Paragraph-based",
+            "desc": "Split on paragraph boundaries", 
+            "pros": "Preserves semantic units",
+            "cons": "Uneven chunk sizes"
+        },
+        {
+            "name": "Semantic chunking",
+            "desc": "Split where embedding similarity changes significantly",
+            "pros": "Best semantic coherence",
+            "cons": "Expensive to compute"
+        },
+        {
+            "name": "Recursive splitting",
+            "desc": "Split by paragraphs → sentences → words",
+            "pros": "Balanced size + semantics",
+            "cons": "More complex implementation"
+        },
+    ]
+    
+    print("Chunking Strategies:\n")
+    for s in strategies:
+        print(f"  {s['name']}:")
+        print(f"    {s['desc']}")
+        print(f"    Pros: {s['pros']}")
+        print(f"    Cons: {s['cons']}\n")
+    
+    # Demo: fixed-size with overlap
+    chunk_size = 150
+    overlap = 30
+    
+    chunks = []
+    start = 0
+    text = document.replace('\n', ' ')
+    while start < len(text):
+        end = min(start + chunk_size, len(text))
+        chunks.append(text[start:end])
+        start = end - overlap
+    
+    print(f"Fixed-size chunking (size={chunk_size}, overlap={overlap}):")
+    for i, chunk in enumerate(chunks):
+        print(f"  Chunk {i+1} [{len(chunk)} chars]: \"{chunk[:60]}...\"")
+
+chunking_strategies()
+```
+
+## Vector Databases
+
+Store and search embeddings at scale:
+
+```python
+def vector_databases():
+    """Overview of vector database options"""
+    
+    databases = [
+        ("Pinecone",       "Managed",    "Cloud SaaS, easy to start",      "Commercial"),
+        ("Weaviate",       "Both",       "Open-source, hybrid search",     "Open Source"),
+        ("Chromadb",       "Embed",      "Simple, Python-native",          "Open Source"),
+        ("Qdrant",         "Both",       "Rust-based, fast",               "Open Source"),
+        ("pgvector",       "Extension",  "PostgreSQL extension",           "Open Source"),
+        ("FAISS",          "Library",    "Facebook's similarity search",    "Open Source"),
+        ("Milvus",         "Both",       "Cloud-native, scalable",         "Open Source"),
+    ]
+    
+    print(f"{'Database':<14} {'Deployment':<12} {'Notes':<35} {'License'}")
+    print("-" * 72)
+    for name, deploy, notes, lic in databases:
+        print(f"{name:<14} {deploy:<12} {notes:<35} {lic}")
+    
+    print(f"\nFor prototyping: Chroma or FAISS")
+    print(f"For production: Pinecone (managed) or Qdrant/Weaviate (self-hosted)")
+
+vector_databases()
+```
+
+## Advanced RAG Techniques
+
+```python
+def advanced_rag():
+    """Advanced RAG patterns"""
+    
+    techniques = [
+        ("Hybrid Search",
+         "Combine vector search + keyword (BM25) search",
+         "Better recall, handles exact matches"),
+        ("Reranking",
+         "Use a cross-encoder to re-score retrieved docs",
+         "More accurate relevance scoring"),
+        ("Query Expansion",
+         "Generate multiple query variants with an LLM",
+         "Captures different phrasings"),
+        ("Hypothetical Document Embedding (HyDE)",
+         "Generate a hypothetical answer, embed THAT for search",
+         "Better alignment between query and doc embeddings"),
+        ("Multi-hop RAG",
+         "Retrieved docs inform follow-up retrievals",
+         "Answer complex questions requiring reasoning"),
+        ("Agentic RAG",
+         "LLM decides when/what to retrieve",
+         "Dynamic retrieval based on need"),
+    ]
+    
+    print("Advanced RAG Techniques:\n")
+    for name, desc, benefit in techniques:
+        print(f"  {name}")
+        print(f"    How: {desc}")
+        print(f"    Why: {benefit}\n")
+
+advanced_rag()
+```
+
+## Beyond RAG: Other Applications
+
+### Transformer Applications Across Domains
+
+```python
+def transformer_applications():
+    """Transformers power far more than chatbots"""
+    
+    domains = [
+        ("Code Generation", "Copilot, Codex, CodeLlama, StarCoder",
+         "Complete, debug, explain, and generate code"),
+        ("Computer Vision", "ViT, DINO, Segment Anything (SAM)",
+         "Image classification, segmentation, detection"),
+        ("Text-to-Image", "DALL-E, Stable Diffusion, Midjourney",
+         "Generate images from text descriptions"),
+        ("Speech", "Whisper, wav2vec 2.0",
+         "Speech recognition and transcription"),
+        ("Protein Structure", "AlphaFold 2, ESMFold",
+         "Predict 3D protein structures from sequences"),
+        ("Robotics", "RT-2, PaLM-E",
+         "Control robots with language commands"),
+        ("Music", "MusicLM, Jukebox",
+         "Generate music from text or continue melodies"),
+        ("Scientific Discovery", "GNoME, FunSearch",
+         "Discover new materials and algorithms"),
+        ("Recommendation", "SASRec, BERT4Rec",
+         "Sequential recommendation with attention"),
+    ]
+    
+    print(f"{'Domain':<22} {'Models':<40} {'Application'}")
+    print("-" * 95)
+    for domain, models, app in domains:
+        print(f"{domain:<22} {models:<40} {app}")
+
+transformer_applications()
+```
+
+## Building a RAG System (Architecture)
+
+```mermaid
+graph TB
+    subgraph "Ingestion Pipeline"
+        DOCS["Documents<br/>(PDF, Web, DB)"] --> CHUNK["Chunking"]
+        CHUNK --> EMBED["Embedding Model"]
+        EMBED --> VDB["Vector Database"]
+    end
+    
+    subgraph "Query Pipeline"
+        USER["User Query"] --> QEMB["Embed Query"]
+        QEMB --> SEARCH["Vector Search"]
+        VDB --> SEARCH
+        SEARCH --> RERANK["Reranker<br/>(optional)"]
+        RERANK --> PROMPT["Prompt Builder"]
+        PROMPT --> LLM["LLM"]
+        LLM --> ANSWER["Answer + Sources"]
+    end
+    
+    style VDB fill:#475569,stroke:#1e293b,color:#f8fafc
+    style LLM fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+## Key Takeaways
+
+1. **RAG** connects LLMs to external knowledge, reducing hallucination
+2. The pipeline: embed → store → retrieve → augment → generate
+3. **Chunking strategy** significantly impacts retrieval quality
+4. **Vector databases** enable efficient similarity search over millions of documents
+5. Advanced techniques (reranking, HyDE, agentic RAG) improve quality further
+6. Transformers power applications far beyond text — vision, code, science, and more
+
+## References
+
+- [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401) (Lewis et al., 2020)
+- [Precise Zero-Shot Dense Retrieval without Relevance Labels](https://arxiv.org/abs/2212.10496) (Gao et al., 2022) — HyDE
+- [LangChain Documentation](https://python.langchain.com/) — RAG framework
+- [LlamaIndex Documentation](https://docs.llamaindex.ai/) — RAG framework
+
+---
+
+**Next**: [Frontier Topics →](/12-frontier-topics/)  
+**Previous**: [← Efficient Methods](/10-efficient-methods/)

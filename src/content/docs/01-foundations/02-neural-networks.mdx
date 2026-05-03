@@ -1,0 +1,350 @@
+---
+title: Neural Networks Fundamentals
+description: Understand how neural networks learn — the foundation for understanding transformers
+---
+
+# Neural Networks Fundamentals
+
+Neural networks are the foundation upon which transformers are built. In this lesson, you'll learn how networks of simple mathematical operations can learn to recognize patterns, make predictions, and eventually power modern AI.
+
+## What is a Neural Network?
+
+A neural network is a function that maps inputs to outputs through a series of **learned transformations**. Think of it as a pipeline of mathematical operations where the parameters (weights and biases) are adjusted during training to minimize errors.
+
+```mermaid
+graph LR
+    I1((x₁)) --> H1((h₁))
+    I1 --> H2((h₂))
+    I2((x₂)) --> H1
+    I2 --> H2
+    I3((x₃)) --> H1
+    I3 --> H2
+    H1 --> O1((ŷ))
+    H2 --> O1
+    
+    style I1 fill:#94a3b8,stroke:#475569,color:#0f172a
+    style I2 fill:#94a3b8,stroke:#475569,color:#0f172a
+    style I3 fill:#94a3b8,stroke:#475569,color:#0f172a
+    style H1 fill:#64748b,stroke:#334155,color:#f8fafc
+    style H2 fill:#64748b,stroke:#334155,color:#f8fafc
+    style O1 fill:#475569,stroke:#1e293b,color:#f8fafc
+```
+
+## Neurons — The Building Block
+
+Each neuron performs a simple calculation:
+
+$$z = \mathbf{w} \cdot \mathbf{x} + b = \sum_{i=1}^{n} w_i x_i + b$$
+
+$$a = \sigma(z)$$
+
+Where:
+- $\mathbf{x}$ is the input vector
+- $\mathbf{w}$ is the weight vector (learned)
+- $b$ is the bias (learned)
+- $\sigma$ is an **activation function** that introduces non-linearity
+
+```python
+import numpy as np
+
+def neuron(x, w, b):
+    """A single neuron computation"""
+    z = np.dot(w, x) + b     # Linear transformation
+    a = sigmoid(z)             # Activation function
+    return a
+
+def sigmoid(z):
+    """Sigmoid activation function"""
+    return 1 / (1 + np.exp(-z))
+
+# Example: a neuron with 3 inputs
+x = np.array([0.5, 0.3, 0.8])    # Input features
+w = np.array([0.4, -0.2, 0.6])   # Weights (learned)
+b = 0.1                            # Bias (learned)
+
+output = neuron(x, w, b)
+print(f"Input: {x}")
+print(f"Weights: {w}")
+print(f"Bias: {b}")
+print(f"Linear: z = {np.dot(w, x) + b:.4f}")
+print(f"Output: a = {output:.4f}")
+```
+
+## Activation Functions
+
+Activation functions introduce **non-linearity**, allowing networks to learn complex patterns. Without them, multiple layers would just collapse into a single linear transformation.
+
+### Key Activation Functions
+
+| Function | Formula | Used In | Why |
+|----------|---------|---------|-----|
+| **ReLU** | $\max(0, z)$ | Hidden layers | Fast, avoids vanishing gradient |
+| **GELU** | $z \cdot \Phi(z)$ | Transformers | Smoother than ReLU, used in BERT/GPT |
+| **Sigmoid** | $\frac{1}{1+e^{-z}}$ | Binary output | Maps to (0, 1) probability |
+| **Softmax** | $\frac{e^{z_i}}{\sum_j e^{z_j}}$ | Output layer | Multi-class probabilities (sums to 1) |
+| **Tanh** | $\frac{e^z - e^{-z}}{e^z + e^{-z}}$ | RNNs/LSTMs | Maps to (-1, 1) |
+
+```python
+import numpy as np
+
+def relu(z):
+    return np.maximum(0, z)
+
+def gelu(z):
+    """GELU - used in modern transformers"""
+    return 0.5 * z * (1 + np.tanh(np.sqrt(2/np.pi) * (z + 0.044715 * z**3)))
+
+def softmax(z):
+    """Softmax - converts logits to probabilities"""
+    exp_z = np.exp(z - np.max(z))  # Subtract max for numerical stability
+    return exp_z / np.sum(exp_z)
+
+# Compare activations
+z = np.array([-2, -1, 0, 1, 2])
+print("Input z:    ", z)
+print("ReLU(z):    ", relu(z))
+print("GELU(z):    ", np.round(gelu(z), 4))
+print("Sigmoid(z): ", np.round(1/(1+np.exp(-z)), 4))
+
+# Softmax example — this is how transformers produce output probabilities
+logits = np.array([2.0, 1.0, 0.1])  # Raw model outputs
+probs = softmax(logits)
+print(f"\nLogits: {logits}")
+print(f"Softmax probabilities: {np.round(probs, 4)}")
+print(f"Sum of probabilities: {np.sum(probs):.4f}")
+```
+
+:::tip[Why GELU in Transformers?]
+GELU (Gaussian Error Linear Unit) is the default activation in BERT, GPT, and most modern transformers. Unlike ReLU which has a hard cutoff at zero, GELU provides a smooth curve that allows small negative values through. This helps with gradient flow during training.
+:::
+
+## Layers — Stacking Neurons
+
+A **layer** is a group of neurons that process inputs in parallel. Each neuron in the layer applies its own weights to the same input:
+
+$$\mathbf{h} = \sigma(\mathbf{W}\mathbf{x} + \mathbf{b})$$
+
+Where:
+- $\mathbf{W}$ is a weight **matrix** (each row is one neuron's weights)
+- $\mathbf{b}$ is a bias **vector**
+- $\sigma$ is applied element-wise
+
+```python
+import numpy as np
+
+class Layer:
+    def __init__(self, input_size, output_size):
+        # Initialize weights (small random values)
+        self.W = np.random.randn(output_size, input_size) * 0.01
+        self.b = np.zeros(output_size)
+    
+    def forward(self, x):
+        z = self.W @ x + self.b      # Linear transformation
+        a = np.maximum(0, z)          # ReLU activation
+        return a
+
+# Create a layer: 4 inputs → 3 neurons
+layer = Layer(input_size=4, output_size=3)
+
+x = np.array([0.5, 0.3, 0.8, 0.1])
+output = layer.forward(x)
+print(f"Input shape: {x.shape}")
+print(f"Weight matrix shape: {layer.W.shape}")
+print(f"Output shape: {output.shape}")
+print(f"Output: {output}")
+```
+
+## A Complete Network
+
+Stacking multiple layers creates a **deep neural network**:
+
+```python
+import numpy as np
+
+class SimpleNetwork:
+    def __init__(self, layer_sizes):
+        """
+        layer_sizes: e.g., [4, 8, 4, 2]
+        creates 3 layers: 4→8, 8→4, 4→2
+        """
+        self.layers = []
+        for i in range(len(layer_sizes) - 1):
+            W = np.random.randn(layer_sizes[i+1], layer_sizes[i]) * np.sqrt(2.0 / layer_sizes[i])
+            b = np.zeros(layer_sizes[i+1])
+            self.layers.append({'W': W, 'b': b})
+    
+    def forward(self, x):
+        """Forward pass through all layers"""
+        h = x
+        for i, layer in enumerate(self.layers):
+            z = layer['W'] @ h + layer['b']
+            if i < len(self.layers) - 1:
+                h = np.maximum(0, z)     # ReLU for hidden layers
+            else:
+                h = z                     # No activation on last layer
+        return h
+
+# Create network: 4 → 8 → 4 → 2
+net = SimpleNetwork([4, 8, 4, 2])
+
+x = np.array([0.5, 0.3, 0.8, 0.1])
+output = net.forward(x)
+print(f"Network: 4 → 8 → 4 → 2")
+print(f"Input: {x}")
+print(f"Output: {output}")
+```
+
+## Loss Functions
+
+A **loss function** measures how wrong the network's predictions are. During training, we minimize the loss by adjusting weights.
+
+### Cross-Entropy Loss
+
+This is the standard loss for classification tasks — and it's what transformers use for next-token prediction:
+
+$$\mathcal{L} = -\sum_{i=1}^{C} y_i \log(\hat{y}_i)$$
+
+For next-token prediction, $C$ is the vocabulary size, $y$ is the true next token (one-hot), and $\hat{y}$ is the model's predicted probability distribution.
+
+```python
+import numpy as np
+
+def cross_entropy_loss(y_true, y_pred):
+    """
+    y_true: one-hot encoded true label
+    y_pred: predicted probabilities (from softmax)
+    """
+    epsilon = 1e-15  # Prevent log(0)
+    y_pred = np.clip(y_pred, epsilon, 1 - epsilon)
+    return -np.sum(y_true * np.log(y_pred))
+
+# Example: vocabulary of 5 tokens
+# True next token is index 2
+y_true = np.array([0, 0, 1, 0, 0])  # One-hot
+
+# Good prediction (high probability on correct token)
+y_good = np.array([0.05, 0.05, 0.80, 0.05, 0.05])
+loss_good = cross_entropy_loss(y_true, y_good)
+
+# Bad prediction (low probability on correct token)
+y_bad = np.array([0.3, 0.3, 0.10, 0.2, 0.1])
+loss_bad = cross_entropy_loss(y_true, y_bad)
+
+print(f"Good prediction: {y_good} → Loss: {loss_good:.4f}")
+print(f"Bad prediction:  {y_bad} → Loss: {loss_bad:.4f}")
+print(f"\nLower loss = better prediction!")
+```
+
+## Backpropagation — How Networks Learn
+
+**Backpropagation** is the algorithm that computes how much each weight contributed to the error, then adjusts weights to reduce the loss.
+
+The key idea: use the **chain rule** from calculus to propagate gradients backward through the network.
+
+$$\frac{\partial \mathcal{L}}{\partial w} = \frac{\partial \mathcal{L}}{\partial \hat{y}} \cdot \frac{\partial \hat{y}}{\partial z} \cdot \frac{\partial z}{\partial w}$$
+
+```mermaid
+graph LR
+    A[Input x] --> B[Forward Pass]
+    B --> C[Prediction ŷ]
+    C --> D[Loss ℒ]
+    D --> E[Compute Gradients]
+    E --> F[Update Weights]
+    F --> B
+    
+    style A fill:#94a3b8,stroke:#475569,color:#0f172a
+    style D fill:#ef4444,stroke:#991b1b,color:#f8fafc
+    style F fill:#22c55e,stroke:#166534,color:#f8fafc
+```
+
+The training loop:
+1. **Forward pass**: Compute predictions
+2. **Compute loss**: How wrong are we?
+3. **Backward pass**: Compute gradients (∂loss/∂weight for every weight)
+4. **Update weights**: $w \leftarrow w - \eta \cdot \frac{\partial \mathcal{L}}{\partial w}$
+
+Where $\eta$ is the **learning rate** — a hyperparameter controlling step size.
+
+```python
+# Simplified training loop (pseudocode with NumPy)
+import numpy as np
+
+# Training parameters
+learning_rate = 0.01
+epochs = 100
+
+# Simple example: learn to map [1,0] → [1] and [0,1] → [0]
+X_train = np.array([[1, 0], [0, 1], [1, 1], [0, 0]])
+y_train = np.array([[1], [0], [0.5], [0]])
+
+# Initialize a tiny network (2 → 4 → 1)
+np.random.seed(42)
+W1 = np.random.randn(4, 2) * 0.5
+b1 = np.zeros(4)
+W2 = np.random.randn(1, 4) * 0.5
+b2 = np.zeros(1)
+
+for epoch in range(epochs):
+    total_loss = 0
+    for x, y in zip(X_train, y_train):
+        # Forward pass
+        h = np.maximum(0, W1 @ x + b1)  # ReLU hidden layer
+        y_pred = W2 @ h + b2             # Linear output
+        
+        # Loss (MSE for simplicity)
+        loss = 0.5 * np.sum((y_pred - y) ** 2)
+        total_loss += loss
+        
+        # Backward pass (manual gradient computation)
+        d_output = y_pred - y             # dL/dy_pred
+        d_W2 = np.outer(d_output, h)      # dL/dW2
+        d_b2 = d_output                    # dL/db2
+        d_h = W2.T @ d_output             # dL/dh
+        d_h[h <= 0] = 0                   # ReLU gradient
+        d_W1 = np.outer(d_h, x)           # dL/dW1
+        d_b1 = d_h                        # dL/db1
+        
+        # Update weights
+        W2 -= learning_rate * d_W2
+        b2 -= learning_rate * d_b2
+        W1 -= learning_rate * d_W1
+        b1 -= learning_rate * d_b1
+    
+    if epoch % 20 == 0:
+        print(f"Epoch {epoch:3d} | Loss: {total_loss:.4f}")
+
+# Test
+print("\nFinal predictions:")
+for x, y in zip(X_train, y_train):
+    h = np.maximum(0, W1 @ x + b1)
+    pred = W2 @ h + b2
+    print(f"  Input: {x} → Predicted: {pred[0]:.3f} (True: {y[0]})")
+```
+
+## Connection to Transformers
+
+Everything we've covered directly applies to transformers:
+
+| Neural Network Concept | Transformer Application |
+|------------------------|-------------------------|
+| Weight matrices | Query, Key, Value projection matrices ($W_Q, W_K, W_V$) |
+| Activation functions | GELU in feed-forward layers |
+| Multiple layers | Stacked encoder/decoder blocks |
+| Softmax | Converting attention scores to probabilities |
+| Cross-entropy loss | Next-token prediction training objective |
+| Backpropagation | Training all transformer parameters |
+| Layer normalization | Stabilizing deep transformer training |
+
+## Key Takeaways
+
+1. **Neural networks** = stacks of linear transformations + non-linear activations
+2. **Activation functions** add non-linearity (transformers use GELU)
+3. **Softmax** converts raw scores to probabilities (used in attention and output)
+4. **Cross-entropy** measures prediction quality (transformer's training objective)
+5. **Backpropagation** computes gradients to update weights
+6. **Everything is matrix multiplication** — this is why GPUs excel at neural networks
+
+---
+
+**Next**: [Python & PyTorch Primer →](/01-foundations/03-python-pytorch-primer/)  
+**Previous**: [← Linear Algebra Essentials](/01-foundations/01-linear-algebra/)

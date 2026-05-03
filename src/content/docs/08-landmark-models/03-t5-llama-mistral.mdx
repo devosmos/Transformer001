@@ -1,0 +1,401 @@
+---
+title: "T5, LLaMA & Mistral"
+description: Open models that democratized transformer research and deployment
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# T5, LLaMA & Mistral
+
+While GPT and BERT established the paradigm, several other models pushed the field forward with architectural innovations and open-weight releases.
+
+## T5: Text-to-Text Transfer Transformer (2019)
+
+### Paper: [Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer](https://arxiv.org/abs/1910.10683)
+
+T5's key insight: **frame every NLP task as text-to-text**.
+
+```python
+def t5_text_to_text():
+    """T5 converts ALL tasks into text-to-text format"""
+    
+    tasks = [
+        {
+            "task": "Translation",
+            "input": "translate English to German: That is good.",
+            "output": "Das ist gut."
+        },
+        {
+            "task": "Summarization",
+            "input": "summarize: State authorities dispatched emergency workers...",
+            "output": "Emergency workers responded to severe weather."
+        },
+        {
+            "task": "Classification",
+            "input": "sentiment: This movie was terrible.",
+            "output": "negative"
+        },
+        {
+            "task": "Question Answering",
+            "input": "question: Who invented transformers? context: Vaswani et al...",
+            "output": "Vaswani et al."
+        },
+        {
+            "task": "Grammar Check",
+            "input": "cola sentence: The cat sat on the mat.",
+            "output": "acceptable"
+        }
+    ]
+    
+    print("T5: Everything is text → text\n")
+    for t in tasks:
+        print(f"  [{t['task']}]")
+        print(f"    Input:  \"{t['input']}\"")
+        print(f"    Output: \"{t['output']}\"")
+        print()
+    
+    print("Same model, same loss function, same architecture for ALL tasks!")
+
+t5_text_to_text()
+```
+
+### T5 Architecture: Encoder-Decoder
+
+Unlike GPT (decoder-only) or BERT (encoder-only), T5 uses the **full encoder-decoder** architecture:
+
+| Model | Parameters | Encoder Layers | Decoder Layers |
+|-------|-----------|---------------|----------------|
+| T5-Small | 60M | 6 | 6 |
+| T5-Base | 220M | 12 | 12 |
+| T5-Large | 770M | 24 | 24 |
+| T5-3B | 3B | 24 | 24 |
+| T5-11B | 11B | 24 | 24 |
+
+### T5's Architectural Innovations
+
+The original T5 (2019) used standard LayerNorm and ReLU. The improved **T5 v1.1** (2021) adopted the following innovations, which became standard in modern models:
+
+```python
+def t5_innovations():
+    """Key T5 / T5 v1.1 differences from the original transformer"""
+    
+    innovations = [
+        ("Relative position bias", 
+         "Instead of sinusoidal PE, T5 uses learned relative position biases added to attention scores",
+         "Generalizes better to unseen sequence lengths"),
+        ("Pre-norm",
+         "LayerNorm applied BEFORE (not after) each sub-layer",
+         "More stable training for deeper models"),
+        ("No bias terms",
+         "Linear layers have no bias parameters",
+         "Slight param reduction, no quality loss"),
+        ("Simplified LayerNorm (T5 v1.1)",
+         "RMSNorm instead of full LayerNorm",
+         "Faster computation, similar quality"),
+        ("GeGLU activation (T5 v1.1)",
+         "Gated Linear Unit with GELU in FFN (replacing ReLU)",
+         "Better than ReLU at larger scales"),
+    ]
+    
+    print("T5 Architectural Innovations:\n")
+    for name, desc, benefit in innovations:
+        print(f"  {name}")
+        print(f"    What: {desc}")
+        print(f"    Why:  {benefit}\n")
+
+t5_innovations()
+```
+
+## LLaMA: Open Foundation Models (2023)
+
+### Paper: [LLaMA: Open and Efficient Foundation Language Models](https://arxiv.org/abs/2302.13971) (Meta AI)
+
+LLaMA proved that **smaller, better-trained models** can match or exceed much larger ones:
+
+```python
+import numpy as np
+
+def llama_vs_chinchilla():
+    """LLaMA's key insight: train on MORE data with FEWER parameters"""
+    
+    models = [
+        ("GPT-3",      175,   300,    "Under-trained"),
+        ("Chinchilla",  70,  1400,    "Optimal ratio"),
+        ("LLaMA 7B",     7,  1000,    "Over-trained ✓"),
+        ("LLaMA 13B",   13,  1000,    "Over-trained ✓"),
+        ("LLaMA 33B",   33,  1400,    "Over-trained ✓"),
+        ("LLaMA 65B",   65,  1400,    "Over-trained ✓"),
+    ]
+    
+    print("LLaMA: Better training, not bigger models\n")
+    print(f"{'Model':<14} {'Params':>8} {'Tokens':>10} {'Strategy':>17}")
+    print("-" * 52)
+    for name, params, tokens, strategy in models:
+        print(f"{name:<14} {params:>6.0f}B {tokens:>8.0f}B {strategy:>17}")
+    
+    print(f"\nLLaMA-13B matches GPT-3 (175B) on most benchmarks!")
+    print(f"Key: 13× fewer parameters, but ~3× more training data.")
+    print(f"Training cost: $0.2M (LLaMA-7B) vs $4.6M (GPT-3)")
+
+llama_vs_chinchilla()
+```
+
+### LLaMA Architecture Details
+
+LLaMA adopts several improvements over the original transformer:
+
+```python
+import numpy as np
+
+def llama_architecture():
+    """LLaMA's architectural choices"""
+    
+    print("LLaMA Architecture Innovations:\n")
+    
+    # 1. RMSNorm
+    print("1. RMSNorm (instead of LayerNorm)")
+    x = np.array([1.0, 2.0, 3.0, 4.0])
+    
+    # LayerNorm: normalize by mean and std
+    ln_mean = np.mean(x)
+    ln_std = np.std(x)
+    ln_out = (x - ln_mean) / (ln_std + 1e-6)
+    
+    # RMSNorm: normalize by RMS only (no mean subtraction)
+    rms = np.sqrt(np.mean(x**2))
+    rms_out = x / (rms + 1e-6)
+    
+    print(f"   Input:     {x}")
+    print(f"   LayerNorm: {ln_out.round(3)}")
+    print(f"   RMSNorm:   {rms_out.round(3)}")
+    print(f"   RMSNorm is simpler (no mean) and ~10% faster\n")
+    
+    # 2. Rotary Position Embedding (RoPE)
+    print("2. Rotary Position Embeddings (RoPE)")
+    print("   Instead of adding position info, RoPE ROTATES the query/key vectors")
+    print("   Benefit: naturally encodes relative positions")
+    print("   Benefit: can extrapolate to longer sequences\n")
+    
+    # 3. SwiGLU activation 
+    print("3. SwiGLU Activation (in FFN)")
+    x = np.linspace(-3, 3, 7)
+    relu = np.maximum(0, x)
+    gelu = x * 0.5 * (1 + np.tanh(np.sqrt(2/np.pi) * (x + 0.044715 * x**3)))
+    swish = x * (1 / (1 + np.exp(-x)))
+    
+    print(f"   x:     {x.round(2)}")
+    print(f"   ReLU:  {relu.round(2)}")
+    print(f"   GELU:  {gelu.round(2)}")
+    print(f"   SiLU:  {swish.round(2)}")
+    print(f"   SwiGLU adds a gating mechanism on top of SiLU\n")
+    
+    # 4. GQA (in LLaMA 2)
+    print("4. Grouped Query Attention (GQA) - LLaMA 2 & 3")
+    print("   MHA: each head has its own Q, K, V projections")
+    print("   GQA: groups of query heads SHARE the same K, V")
+    print("   Reduces KV cache size → faster inference")
+
+llama_architecture()
+```
+
+### LLaMA Model Sizes
+
+| | LLaMA 1 | LLaMA 2 | LLaMA 3 | LLaMA 3.1 |
+|---|---------|---------|---------|-----------|
+| **Sizes** | 7B, 13B, 33B, 65B | 7B, 13B, **70B** | **8B**, **70B** | 8B, 70B, **405B** |
+| **Context** | 2K | 4K | 8K | **128K** |
+| **Training tokens** | 1.4T | 2T | 15T | 15T+ |
+| **GQA** | No | Yes | Yes | Yes |
+| **License** | Research | Community | Community | Community |
+
+## Mistral (2023-2024)
+
+### Paper: [Mistral 7B](https://arxiv.org/abs/2310.06825) (Mistral AI)
+
+Mistral demonstrated that **architectural efficiency** matters as much as scale:
+
+```python
+def mistral_innovations():
+    """Mistral's key architectural contributions"""
+    
+    print("Mistral 7B Innovations:\n")
+    
+    # Sliding Window Attention
+    print("1. Sliding Window Attention (SWA)")
+    print("   Standard attention: every token attends to ALL tokens → O(n²)")
+    print("   Sliding window: each token only attends to nearby W tokens → O(n·W)")
+    print()
+    
+    seq_len = 16
+    window = 4
+    print(f"   Attention pattern (seq_len={seq_len}, window={window}):")
+    for i in range(min(8, seq_len)):
+        row = ""
+        for j in range(min(12, seq_len)):
+            if j <= i and j >= max(0, i - window + 1):
+                row += "█ "
+            else:
+                row += "· "
+        start = max(0, i - window + 1)
+        print(f"   Token {i:>2}: {row}  (attends to {start}-{i})")
+    print(f"   ...")
+    print()
+    
+    # Multi-layer coverage
+    print("2. Multi-Layer Information Flow")
+    print("   With W=4096 and L=32 layers:")
+    print(f"   Effective attention span = W × L = {4096 * 32:,} tokens")
+    print("   → Information flows across the full context through multiple layers!")
+    print()
+    
+    # GQA
+    print("3. Grouped Query Attention")
+    print("   8 KV heads shared among 32 query heads")
+    print("   4× less KV cache memory")
+    print()
+    
+    # Comparison
+    print("Performance comparison:")
+    print(f"{'Model':<16} {'Params':>8} {'MMLU':>8} {'HumanEval':>10}")
+    print("-" * 44)
+    comparisons = [
+        ("LLaMA 2 7B",   "7B",   "45.3", "12.8"),
+        ("LLaMA 2 13B",  "13B",  "54.8", "18.3"),
+        ("Mistral 7B",   "7B",   "60.1", "30.5"),
+    ]
+    for name, params, mmlu, he in comparisons:
+        print(f"{name:<16} {params:>8} {mmlu:>8} {he:>10}")
+    print(f"\nMistral 7B > LLaMA 2 13B despite being half the size!")
+
+mistral_innovations()
+```
+
+### Mixtral: Mixture of Experts
+
+Mistral AI also released **Mixtral 8x7B** — a sparse mixture-of-experts model:
+
+```mermaid
+graph TB
+    IN["Input Token"] --> R["Router Network"]
+    
+    R -->|"Top-2"| E1["Expert 1<br/>(FFN)"]
+    R -->|"Top-2"| E2["Expert 2<br/>(FFN)"]
+    R -.->|"not selected"| E3["Expert 3"]
+    R -.->|"not selected"| E4["Expert 4"]
+    R -.->|"not selected"| E5["Expert 5"]
+    R -.->|"not selected"| E6["Expert 6"]
+    R -.->|"not selected"| E7["Expert 7"]
+    R -.->|"not selected"| E8["Expert 8"]
+    
+    E1 --> COMB["Weighted Combination"]
+    E2 --> COMB
+    COMB --> OUT["Output"]
+    
+    style R fill:#475569,stroke:#1e293b,color:#f8fafc
+    style E1 fill:#0f766e,stroke:#134e4a,color:#f8fafc
+    style E2 fill:#0f766e,stroke:#134e4a,color:#f8fafc
+    style E3 fill:#94a3b8,stroke:#475569
+    style E4 fill:#94a3b8,stroke:#475569
+    style E5 fill:#94a3b8,stroke:#475569
+    style E6 fill:#94a3b8,stroke:#475569
+    style E7 fill:#94a3b8,stroke:#475569
+    style E8 fill:#94a3b8,stroke:#475569
+```
+
+```python
+import numpy as np
+
+def mixture_of_experts():
+    """How MoE works: route each token to the best experts"""
+    
+    def softmax(x):
+        exp_x = np.exp(x - np.max(x))
+        return exp_x / np.sum(exp_x)
+    
+    num_experts = 8
+    top_k = 2
+    np.random.seed(42)
+    
+    tokens = ["The", "cat", "sat", "on", "the", "mat"]
+    
+    print(f"Mixtral 8×7B: {num_experts} experts, top-{top_k} routing\n")
+    print(f"Total params: 46.7B, Active params per token: ~12.9B\n")
+    
+    print(f"{'Token':<8} ", end="")
+    for e in range(num_experts):
+        print(f"{'E'+str(e+1):>6}", end="")
+    print(f"  Selected")
+    print("-" * 68)
+    
+    for token in tokens:
+        # Router produces logits for each expert
+        router_logits = np.random.randn(num_experts)
+        router_probs = softmax(router_logits)
+        
+        # Select top-k experts
+        top_indices = np.argsort(router_probs)[-top_k:][::-1]
+        
+        row = f"{token:<8} "
+        for e in range(num_experts):
+            if e in top_indices:
+                row += f"{router_probs[e]:>6.3f}"
+            else:
+                row += f"{'·':>6}"
+        
+        selected = [f"E{i+1}({router_probs[i]:.2f})" for i in top_indices]
+        row += f"  {' + '.join(selected)}"
+        print(row)
+    
+    print(f"\nEach token uses only {top_k}/{num_experts} = {top_k/num_experts*100:.0f}% of parameters")
+    print(f"But the MODEL stores all {num_experts} experts on GPU")
+
+mixture_of_experts()
+```
+
+## Open Models Comparison (2024)
+
+```python
+def open_models_landscape():
+    """Current open model landscape"""
+    
+    models = [
+        ("LLaMA 3.1 405B", "Meta",      "405B",  "128K", "DecoderOnly", "Apache 2.0-ish"),
+        ("LLaMA 3.1 70B",  "Meta",      "70B",   "128K", "DecoderOnly", "Community"),
+        ("Mistral Large",   "Mistral",   "123B",  "128K", "DecoderOnly", "Apache 2.0"),
+        ("Mixtral 8×22B",   "Mistral",   "141B",  "64K",  "MoE",         "Apache 2.0"),
+        ("Qwen2.5 72B",    "Alibaba",   "72B",   "128K", "DecoderOnly", "Apache 2.0"),
+        ("DeepSeek V3",    "DeepSeek",  "671B",  "128K", "MoE",         "MIT"),
+        ("Gemma 2 27B",    "Google",    "27B",   "8K",   "DecoderOnly", "Apache 2.0"),
+    ]
+    
+    print(f"{'Model':<22} {'Org':<10} {'Params':>7} {'Ctx':>6} {'Type':<12} {'License'}")
+    print("-" * 75)
+    for name, org, params, ctx, arch, lic in models:
+        print(f"{name:<22} {org:<10} {params:>7} {ctx:>6} {arch:<12} {lic}")
+    
+    print(f"\nThe open model ecosystem is thriving!")
+    print(f"Many open models now rival proprietary ones on benchmarks.")
+
+open_models_landscape()
+```
+
+## Key Takeaways
+
+1. **T5** unified all NLP tasks as text-to-text with an encoder-decoder architecture
+2. **LLaMA** proved smaller models trained on more data can match much larger models
+3. **Mistral** introduced sliding window attention for efficient long-context processing
+4. **Mixture of Experts** (Mixtral) enables massive model capacity with sparse computation
+5. The open-source model ecosystem has **dramatically closed the gap** with proprietary models
+6. Key architectural trends: RMSNorm, RoPE, SwiGLU, GQA — all improve efficiency
+
+## References
+
+- [Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer](https://arxiv.org/abs/1910.10683) (Raffel et al., 2019)
+- [LLaMA: Open and Efficient Foundation Language Models](https://arxiv.org/abs/2302.13971) (Touvron et al., 2023)
+- [Mistral 7B](https://arxiv.org/abs/2310.06825) (Jiang et al., 2023)
+- [Mixtral of Experts](https://arxiv.org/abs/2401.04088) (Jiang et al., 2024)
+
+---
+
+**Next**: [Architectural Evolution Timeline →](/08-landmark-models/04-architectural-evolution/)  
+**Previous**: [← GPT Series](/08-landmark-models/02-gpt-series/)

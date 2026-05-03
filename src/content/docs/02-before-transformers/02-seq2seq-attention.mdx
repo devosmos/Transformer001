@@ -1,0 +1,277 @@
+---
+title: Seq2Seq & Attention Origins
+description: How the attention mechanism was born from machine translation challenges
+---
+
+# Seq2Seq & The Birth of Attention
+
+The **sequence-to-sequence (seq2seq)** model and the **attention mechanism** are the direct predecessors of the transformer. Understanding them reveals why "Attention Is All You Need" was such a breakthrough.
+
+## The Seq2Seq Problem
+
+Machine translation presented a fundamental challenge: input and output sequences have **different lengths**. "Je suis étudiant" (3 words) → "I am a student" (4 words).
+
+The **seq2seq architecture** (Sutskever et al., 2014) solved this with two RNNs:
+
+```mermaid
+graph LR
+    subgraph "Encoder"
+        E1["LSTM"] --> E2["LSTM"] --> E3["LSTM"]
+    end
+    
+    subgraph "Context"
+        E3 --> CV["Context Vector<br/>(fixed size)"]
+    end
+    
+    subgraph "Decoder"
+        CV --> D1["LSTM"] --> D2["LSTM"] --> D3["LSTM"] --> D4["LSTM"]
+    end
+
+    I1["Je"] --> E1
+    I2["suis"] --> E2
+    I3["étudiant"] --> E3
+    D1 --> O1["I"]
+    D2 --> O2["am"]
+    D3 --> O3["a"]
+    D4 --> O4["student"]
+    
+    style CV fill:#ef4444,stroke:#991b1b,color:#fff
+```
+
+1. **Encoder**: Reads the entire input, compresses into a fixed-size **context vector**
+2. **Decoder**: Generates output one token at a time, conditioned on the context vector
+
+```python
+import numpy as np
+
+def sigmoid(x):
+    return 1 / (1 + np.exp(-np.clip(x, -500, 500)))
+
+class Seq2SeqEncoder:
+    """Simplified encoder — processes input sequence into context vector"""
+    def __init__(self, input_size, hidden_size):
+        self.hidden_size = hidden_size
+        self.W = np.random.randn(hidden_size, input_size + hidden_size) * 0.01
+    
+    def encode(self, sequence):
+        h = np.zeros(self.hidden_size)
+        for x_t in sequence:
+            combined = np.concatenate([h, x_t])
+            h = np.tanh(self.W @ combined)
+        return h  # This single vector must encode EVERYTHING
+
+# Encode a 5-word sentence into a 16-dim vector
+encoder = Seq2SeqEncoder(input_size=8, hidden_size=16)
+sentence = [np.random.randn(8) for _ in range(5)]
+context = encoder.encode(sentence)
+
+print(f"Input: {len(sentence)} tokens × {sentence[0].shape[0]} dims")
+print(f"Context vector: {context.shape}")
+print(f"\nEntire sentence compressed into {context.shape[0]} numbers!")
+print("This is the information bottleneck.")
+```
+
+## The Bottleneck Problem
+
+The context vector creates a brutal **information bottleneck**:
+
+| Sentence Length | Context Size | Compression Ratio |
+|----------------|-------------|-------------------|
+| 5 words | 512 dims | 5:1 |
+| 20 words | 512 dims | 20:1 |
+| 100 words | 512 dims | 100:1 |
+
+Longer sentences lose critical information. The model must cram everything into one fixed-size vector.
+
+## Bahdanau Attention (2014) — The Breakthrough
+
+Dzmitry Bahdanau proposed a revolutionary idea: instead of forcing the decoder to work with one context vector, **let it look back at all encoder hidden states** and **choose which ones are relevant** at each decoding step.
+
+> *"The most important innovation in sequence-to-sequence learning."*  
+> — The design pattern that eventually became the foundation of transformers.
+
+### Paper: [Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473)
+
+```mermaid
+graph TB
+    subgraph "Encoder Hidden States"
+        H1["h₁<br/>Je"] 
+        H2["h₂<br/>suis"]
+        H3["h₃<br/>étudiant"]
+    end
+    
+    subgraph "Attention Weights"
+        A1["α₁ = 0.1"]
+        A2["α₂ = 0.2"]
+        A3["α₃ = 0.7"]
+    end
+    
+    subgraph "Decoder"
+        DH["Decoder state s₂"]
+        CT["Context = 0.1·h₁ + 0.2·h₂ + 0.7·h₃"]
+        OUT["Output: 'student'"]
+    end
+    
+    H1 --> A1 --> CT
+    H2 --> A2 --> CT
+    H3 --> A3 --> CT
+    DH -.-> A1
+    DH -.-> A2
+    DH -.-> A3
+    CT --> OUT
+    
+    style A3 fill:#22c55e,stroke:#166534,color:#fff
+    style CT fill:#3b82f6,stroke:#1d4ed8,color:#fff
+```
+
+### How Attention Works
+
+At each decoder step $t$:
+
+**1. Compute alignment scores** between decoder state and each encoder state:
+$$e_{tj} = a(s_{t-1}, h_j)$$
+
+Where $a$ is a learned alignment function (typically a small neural network).
+
+**2. Convert to attention weights** (probability distribution):
+$$\alpha_{tj} = \frac{\exp(e_{tj})}{\sum_{k=1}^{T_x} \exp(e_{tk})}$$
+
+**3. Compute context as weighted sum**:
+$$c_t = \sum_{j=1}^{T_x} \alpha_{tj} \cdot h_j$$
+
+The decoder now has a **different context vector** for each output position, focusing on the most relevant input tokens.
+
+```python
+import numpy as np
+
+def softmax(x):
+    exp_x = np.exp(x - np.max(x))
+    return exp_x / np.sum(exp_x)
+
+class BahdanauAttention:
+    def __init__(self, hidden_size):
+        self.W_s = np.random.randn(hidden_size, hidden_size) * 0.01
+        self.W_h = np.random.randn(hidden_size, hidden_size) * 0.01
+        self.v = np.random.randn(hidden_size) * 0.01
+    
+    def compute_attention(self, decoder_state, encoder_states):
+        """
+        decoder_state: (hidden_size,) - current decoder hidden state
+        encoder_states: (seq_len, hidden_size) - all encoder hidden states
+        """
+        scores = []
+        for h_j in encoder_states:
+            # Alignment score: v^T · tanh(W_s · s + W_h · h)
+            energy = np.tanh(self.W_s @ decoder_state + self.W_h @ h_j)
+            score = self.v @ energy
+            scores.append(score)
+        
+        # Convert to probabilities
+        attention_weights = softmax(np.array(scores))
+        
+        # Weighted sum of encoder states
+        context = np.zeros_like(encoder_states[0])
+        for alpha, h_j in zip(attention_weights, encoder_states):
+            context += alpha * h_j
+        
+        return context, attention_weights
+
+# Example: translating "Le chat dort"
+hidden_size = 8
+attention = BahdanauAttention(hidden_size)
+
+# Simulated encoder states for "Le", "chat", "dort"
+encoder_states = [np.random.randn(hidden_size) for _ in range(3)]
+decoder_state = np.random.randn(hidden_size)
+
+context, weights = attention.compute_attention(decoder_state, encoder_states)
+
+source_tokens = ["Le", "chat", "dort"]
+print("Generating next English word:")
+print(f"Decoder state: {decoder_state[:3]}...")
+print(f"\nAttention weights:")
+for token, w in zip(source_tokens, weights):
+    bar = "█" * int(w * 30)
+    print(f"  {token:8s}: {w:.3f} {bar}")
+print(f"\nMost attended: '{source_tokens[np.argmax(weights)]}'")
+```
+
+## Luong Attention (2015) — Simplified Variant
+
+Minh-Thang Luong proposed simpler alignment functions:
+
+**Dot-product attention** (the version used in transformers!):
+$$e_{tj} = s_t^T \cdot h_j$$
+
+**General attention**:
+$$e_{tj} = s_t^T \cdot W \cdot h_j$$
+
+```python
+import numpy as np
+
+def luong_dot_attention(decoder_state, encoder_states):
+    """
+    Simpler than Bahdanau — just dot products!
+    This is essentially what transformers use.
+    """
+    scores = np.array([decoder_state @ h for h in encoder_states])
+    weights = softmax(scores)
+    context = sum(w * h for w, h in zip(weights, encoder_states))
+    return context, weights
+
+# Compare: dot product is much simpler
+context, weights = luong_dot_attention(decoder_state, encoder_states)
+print("Luong dot-product attention weights:")
+for token, w in zip(source_tokens, weights):
+    print(f"  {token}: {w:.3f}")
+```
+
+:::tip[From Attention to Transformers]
+The key insight leading to transformers: if attention is so powerful, **why not use it as the primary mechanism** instead of a supplement to RNNs? This is exactly what Vaswani et al. proposed in "Attention Is All You Need."
+:::
+
+## Attention Visualizations
+
+Attention weights create interpretable alignments between source and target languages:
+
+| When generating... | The model attends to... |
+|--------------------|-----------------------|
+| "student" | "étudiant" (0.7), "suis" (0.2), "Je" (0.1) |
+| "am" | "suis" (0.8), "Je" (0.15), "étudiant" (0.05) |
+| "I" | "Je" (0.9), "suis" (0.08), "étudiant" (0.02) |
+
+This alignment is learned automatically — the model discovers word correspondences without being told which words translate to which.
+
+## The Path to Transformers
+
+The progression of ideas:
+
+```mermaid
+graph TB
+    A["RNN Seq2Seq (2014)<br/>Fixed context vector"] --> B["Bahdanau Attention (2014)<br/>Dynamic context per step"]
+    B --> C["Luong Attention (2015)<br/>Dot-product scoring"]
+    C --> D["Self-Attention (2017)<br/>Attend within same sequence"]
+    D --> E["Transformer (2017)<br/>Attention Is All You Need"]
+    
+    style A fill:#94a3b8,stroke:#475569,color:#0f172a
+    style E fill:#475569,stroke:#1e293b,color:#f8fafc
+```
+
+## Key Takeaways
+
+1. **Seq2seq** models compress entire sequences into fixed-size vectors — a bottleneck
+2. **Bahdanau attention** lets the decoder look back at all encoder states
+3. **Attention is a weighted sum** — relevant inputs get higher weights
+4. **Dot-product attention** (Luong) is simpler and became the basis for transformers
+5. The natural question: **if attention works so well, why keep the RNN at all?**
+
+## References
+
+- [Sequence to Sequence Learning with Neural Networks](https://arxiv.org/abs/1409.3215) (Sutskever et al., 2014)
+- [Neural Machine Translation by Jointly Learning to Align and Translate](https://arxiv.org/abs/1409.0473) (Bahdanau et al., 2014)
+- [Effective Approaches to Attention-based Neural Machine Translation](https://arxiv.org/abs/1508.04025) (Luong et al., 2015)
+
+---
+
+**Next**: [Limitations of Recurrence →](/02-before-transformers/03-limitations/)  
+**Previous**: [← RNNs & LSTMs](/02-before-transformers/01-rnns-lstms/)

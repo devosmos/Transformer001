@@ -1,0 +1,301 @@
+---
+title: Linear Algebra Essentials
+description: Master the linear algebra concepts needed to understand transformer architecture
+---
+
+import ThreeWayView from '../../../components/ThreeWayView.astro';
+import PyodideRunner from '../../../components/PyodideRunner.astro';
+
+# Linear Algebra Essentials
+
+Welcome to your transformer journey! Before diving into attention mechanisms and neural networks, we need to establish a solid foundation in linear algebra. Don't worry if math isn't your strongest suit—we'll build up these concepts step by step with plenty of code examples.
+
+## Why Linear Algebra Matters
+
+Transformers are fundamentally **matrix multiplication machines**. Every operation—from computing attention weights to transforming embeddings—relies on linear algebra. Understanding these operations will make transformer architecture crystal clear.
+
+## Vectors: The Building Blocks
+
+A vector is simply a list of numbers. In transformers, vectors represent everything: token embeddings, attention weights, hidden states.
+
+<ThreeWayView 
+  title="Vector Representation"
+  mathContent="$$\mathbf{v} = \begin{bmatrix} 1 \\ 2 \\ 3 \end{bmatrix}$$"
+  codeContent={`import numpy as np
+
+# Create a vector
+v = np.array([1, 2, 3])
+print(f"Vector v: {v}")
+print(f"Shape: {v.shape}")
+print(f"Length (L2 norm): {np.linalg.norm(v):.3f}")
+
+# Vectors represent token embeddings in transformers
+token_embedding = np.array([0.2, -0.1, 0.8, 0.3])
+print(f"Token embedding: {token_embedding}")`}
+/>
+
+<PyodideRunner 
+  title="Try It: Vector Operations"
+  initialCode={`import numpy as np
+
+# Create two vectors
+a = np.array([1, 2, 3])
+b = np.array([4, 5, 6])
+
+print("Vector a:", a)
+print("Vector b:", b)
+
+# Vector addition
+c = a + b
+print("a + b =", c)
+
+# Scalar multiplication  
+scaled = 2 * a
+print("2 * a =", scaled)
+
+# Try creating your own vectors and operations!`}
+/>
+
+## Dot Product: Measuring Similarity
+
+The dot product is **crucial** in transformers—it's how we compute attention scores between tokens. It measures how "similar" or "aligned" two vectors are.
+
+<ThreeWayView
+  title="Dot Product"
+  mathContent="$$\mathbf{a} \cdot \mathbf{b} = \sum_{i=1}^{n} a_i b_i = a_1 b_1 + a_2 b_2 + \cdots + a_n b_n$$"
+  codeContent={`# Dot product calculation
+a = np.array([1, 2, 3])
+b = np.array([4, 5, 6])
+
+# Method 1: Using np.dot()
+dot_product = np.dot(a, b)
+
+# Method 2: Manual calculation
+manual_dot = sum(a[i] * b[i] for i in range(len(a)))
+
+# Method 3: Using @ operator (matrix multiplication)
+operator_dot = a @ b
+
+print(f"Dot product: {dot_product}")
+print(f"Manual calculation: {manual_dot}")
+print(f"Using @ operator: {operator_dot}")
+print("All methods give the same result!")`}
+/>
+
+### Geometric Interpretation
+
+The dot product has a beautiful geometric meaning:
+
+$$\mathbf{a} \cdot \mathbf{b} = ||\mathbf{a}|| \cdot ||\mathbf{b}|| \cdot \cos(\theta)$$
+
+Where $\theta$ is the angle between vectors $\mathbf{a}$ and $\mathbf{b}$.
+
+- **Large positive dot product**: Vectors point in similar directions
+- **Zero dot product**: Vectors are perpendicular (orthogonal)  
+- **Large negative dot product**: Vectors point in opposite directions
+
+<PyodideRunner
+  title="Explore: Dot Product and Similarity"
+  initialCode={`import numpy as np
+
+# Similar vectors (small angle)
+similar1 = np.array([1, 1])
+similar2 = np.array([2, 2])
+dot_similar = np.dot(similar1, similar2)
+
+# Orthogonal vectors (90 degree angle)  
+ortho1 = np.array([1, 0])
+ortho2 = np.array([0, 1])
+dot_ortho = np.dot(ortho1, ortho2)
+
+# Opposite vectors (180 degree angle)
+opposite1 = np.array([1, 1])
+opposite2 = np.array([-1, -1])
+dot_opposite = np.dot(opposite1, opposite2)
+
+print(f"Similar vectors: {similar1} · {similar2} = {dot_similar}")
+print(f"Orthogonal vectors: {ortho1} · {ortho2} = {dot_ortho}")
+print(f"Opposite vectors: {opposite1} · {opposite2} = {dot_opposite}")
+
+# Try changing the vectors to see how dot product changes!`}
+/>
+
+## Matrices: Collections of Vectors
+
+Matrices are rectangular arrays of numbers. In transformers, they represent:
+- **Weight matrices** (learnable parameters)
+- **Embedding tables** (token → vector mappings)
+- **Attention weight matrices** (which tokens attend to which)
+
+<ThreeWayView
+  title="Matrix Representation"
+  mathContent="$$\mathbf{A} = \begin{bmatrix} 1 & 2 & 3 \\ 4 & 5 & 6 \end{bmatrix}$$"
+  codeContent={`# Create a matrix
+A = np.array([[1, 2, 3],
+              [4, 5, 6]])
+
+print("Matrix A:")
+print(A)
+print(f"Shape: {A.shape}")  # (rows, columns)
+print(f"Number of rows: {A.shape[0]}")
+print(f"Number of columns: {A.shape[1]}")
+
+# Access elements
+print(f"A[0, 1] = {A[0, 1]}")  # Row 0, Column 1
+print(f"First row: {A[0, :]}")
+print(f"Second column: {A[:, 1]}")`}
+/>
+
+## Matrix Multiplication: The Heart of Transformers
+
+Matrix multiplication is the **most important operation** in transformers. It's how we:
+- Transform token embeddings through layers
+- Compute Query, Key, and Value matrices  
+- Calculate attention weights
+- Apply learned transformations
+
+<ThreeWayView
+  title="Matrix Multiplication"
+  mathContent="$$(\mathbf{AB})_{ij} = \sum_{k=1}^{n} A_{ik} B_{kj}$$"
+  codeContent={`# Matrix multiplication example
+A = np.array([[1, 2],
+              [3, 4]])
+
+B = np.array([[5, 6],
+              [7, 8]])
+
+# Matrix multiplication
+C = np.dot(A, B)
+# Or equivalently:
+C_alt = A @ B
+
+print("Matrix A:")
+print(A)
+print("Matrix B:")  
+print(B)
+print("A @ B =")
+print(C)
+
+# Verify shapes: (2,2) @ (2,2) = (2,2)
+print(f"Shapes: {A.shape} @ {B.shape} = {C.shape}")`}
+/>
+
+### Key Rules for Matrix Multiplication
+
+1. **Shape compatibility**: For $\mathbf{A} \times \mathbf{B}$, the number of columns in $\mathbf{A}$ must equal the number of rows in $\mathbf{B}$
+2. **Result shape**: If $\mathbf{A}$ is $(m \times n)$ and $\mathbf{B}$ is $(n \times p)$, then $\mathbf{AB}$ is $(m \times p)$
+3. **Not commutative**: Generally $\mathbf{AB} \neq \mathbf{BA}$
+
+<PyodideRunner
+  title="Practice: Matrix Multiplication Rules"
+  initialCode={`import numpy as np
+
+# Valid multiplication: (2,3) @ (3,2) = (2,2)
+A = np.array([[1, 2, 3],
+              [4, 5, 6]])
+
+B = np.array([[1, 2],
+              [3, 4], 
+              [5, 6]])
+
+C = A @ B
+print("A shape:", A.shape)
+print("B shape:", B.shape)  
+print("C = A @ B shape:", C.shape)
+print("C =")
+print(C)
+
+# Try an invalid multiplication (uncomment to see error):
+# D = np.array([[1, 2]])  # Shape (1, 2)
+# invalid = A @ D  # Would fail: (2,3) @ (1,2) - incompatible!
+
+print("\\n" + "="*40)
+print("Matrix multiplication is NOT commutative:")
+print("B @ A has shape:", (B @ A).shape)
+print("This gives a different result than A @ B!")`}
+/>
+
+## Transformer Connection: Attention Scores
+
+Let's see how these concepts apply to transformers! In the self-attention mechanism, we compute similarity between every pair of tokens using dot products.
+
+<ThreeWayView
+  title="Attention Score Preview"
+  mathContent="$$\text{Attention}_{ij} = \mathbf{q}_i \cdot \mathbf{k}_j$$"
+  codeContent={`# Simplified attention computation
+# Imagine we have 3 tokens with 4-dimensional embeddings
+
+# Query vectors (what each token is looking for)  
+Q = np.array([[1, 0, 1, 0],   # Token 1 query
+              [0, 1, 0, 1],   # Token 2 query
+              [1, 1, 0, 0]])  # Token 3 query
+
+# Key vectors (what each token represents)
+K = np.array([[1, 0, 1, 0],   # Token 1 key
+              [0, 1, 0, 1],   # Token 2 key  
+              [0, 0, 1, 1]])  # Token 3 key
+
+# Attention scores: Q @ K^T
+attention_scores = Q @ K.T
+
+print("Query matrix Q:")
+print(Q)
+print("\\nKey matrix K:")
+print(K) 
+print("\\nAttention scores (Q @ K^T):")
+print(attention_scores)
+print("\\nEach row shows how much each token attends to others!")`}
+/>
+
+## What's Next?
+
+You now understand the linear algebra essentials:
+- ✅ Vectors and their operations
+- ✅ Dot products measure similarity  
+- ✅ Matrix multiplication transforms and combines information
+- ✅ How this connects to attention mechanisms
+
+In the next lesson, we'll build on these concepts to understand neural networks and how they use matrix operations to learn patterns.
+
+## Key Takeaways
+
+1. **Vectors represent information** in transformers (embeddings, hidden states)
+2. **Dot products measure similarity** between vectors (attention scores)
+3. **Matrix multiplication transforms information** through learned weight matrices
+4. **Attention is fundamentally about computing similarities** between all pairs of tokens using linear algebra
+
+<PyodideRunner
+  title="Final Challenge: Build Your Own Attention"
+  initialCode={`import numpy as np
+
+# Create embeddings for a simple sentence: "cat sat mat"
+cat_embedding = np.array([1.0, 0.2, 0.8])
+sat_embedding = np.array([0.1, 1.0, 0.3]) 
+mat_embedding = np.array([0.9, 0.1, 0.7])
+
+# Stack into a matrix (each row is a token embedding)
+embeddings = np.array([cat_embedding, sat_embedding, mat_embedding])
+
+print("Token embeddings:")
+print("cat:", cat_embedding)
+print("sat:", sat_embedding) 
+print("mat:", mat_embedding)
+
+# Compute all pairwise similarities (simplified attention)
+similarities = embeddings @ embeddings.T
+
+print("\\nPairwise similarities:")
+print("       cat    sat    mat")
+for i, token in enumerate(["cat", "sat", "mat"]):
+    print(f"{token}: {similarities[i]}")
+
+print("\\nHigher values = more similar tokens!")
+print("Notice: 'cat' and 'mat' are more similar than 'cat' and 'sat'")
+
+# Try changing the embeddings to see how similarities change!`}
+/>
+
+---
+
+**Next**: [Neural Networks →](/01-foundations/02-neural-networks/)  
+**Previous**: [← Course Overview](/)

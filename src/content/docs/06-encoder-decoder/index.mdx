@@ -1,0 +1,497 @@
+---
+title: Encoder-Decoder Deep Dive
+description: Understanding the full transformer architecture — encoder, decoder, and how they interact
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# Encoder-Decoder Deep Dive
+
+The original transformer is an **encoder-decoder** model. Modern variants use only the encoder (BERT), only the decoder (GPT), or both (T5). Let's understand each piece and their interactions.
+
+## Architecture Overview
+
+```mermaid
+graph TB
+    subgraph "ENCODER"
+        direction TB
+        EI["Input: 'The cat sat'"] --> EMB_E["Token Embedding + Positional Encoding"]
+        
+        EMB_E --> SA1["Self-Attention"]
+        SA1 --> AN1["Add & Norm"]
+        AN1 --> FF1["Feed-Forward"]
+        FF1 --> AN2["Add & Norm"]
+        
+        AN2 --> SA2["Self-Attention"]
+        SA2 --> AN3["Add & Norm"]
+        AN3 --> FF2["Feed-Forward"]
+        FF2 --> AN4["Add & Norm"]
+        
+        AN4 --> EO["Encoder Output<br/>(rich representations)"]
+    end
+    
+    subgraph "DECODER"
+        direction TB
+        DI["Target: '&lt;start&gt; Le chat'"] --> EMB_D["Token Embedding + Positional Encoding"]
+        
+        EMB_D --> MSA1["Masked Self-Attention"]
+        MSA1 --> DAN1["Add & Norm"]
+        DAN1 --> CA1["Cross-Attention ←"]
+        CA1 --> DAN2["Add & Norm"]
+        DAN2 --> DFF1["Feed-Forward"]
+        DFF1 --> DAN3["Add & Norm"]
+        
+        DAN3 --> MSA2["Masked Self-Attention"]
+        MSA2 --> DAN4["Add & Norm"]
+        DAN4 --> CA2["Cross-Attention ←"]
+        CA2 --> DAN5["Add & Norm"]
+        DAN5 --> DFF2["Feed-Forward"]
+        DFF2 --> DAN6["Add & Norm"]
+        
+        DAN6 --> LIN["Linear + Softmax"]
+        LIN --> OUT["Next token: 'assis'"]
+    end
+    
+    EO -.->|"K, V"| CA1
+    EO -.->|"K, V"| CA2
+    
+    style SA1 fill:#475569,stroke:#1e293b,color:#f8fafc
+    style SA2 fill:#475569,stroke:#1e293b,color:#f8fafc
+    style MSA1 fill:#64748b,stroke:#334155,color:#f8fafc
+    style MSA2 fill:#64748b,stroke:#334155,color:#f8fafc
+    style CA1 fill:#0f766e,stroke:#134e4a,color:#f8fafc
+    style CA2 fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+## The Encoder
+
+The encoder's job: transform input tokens into **rich contextual representations**.
+
+```python
+import numpy as np
+
+def softmax(x, axis=-1):
+    exp_x = np.exp(x - np.max(x, axis=axis, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=axis, keepdims=True)
+
+def layer_norm(x, eps=1e-6):
+    mean = np.mean(x, axis=-1, keepdims=True)
+    std = np.std(x, axis=-1, keepdims=True)
+    return (x - mean) / (std + eps)
+
+def self_attention(x, W_Q, W_K, W_V, d_k):
+    """Full self-attention: every token attends to every other token"""
+    Q, K, V = x @ W_Q, x @ W_K, x @ W_V
+    scores = Q @ K.T / np.sqrt(d_k)
+    weights = softmax(scores)
+    return weights @ V, weights
+
+class TransformerEncoder:
+    """Complete N-layer encoder"""
+    def __init__(self, d_model, num_layers, num_heads=1):
+        self.layers = []
+        d_k = d_model // num_heads
+        d_ff = d_model * 4
+        
+        for _ in range(num_layers):
+            layer = {
+                'W_Q': np.random.randn(d_model, d_k) * 0.02,
+                'W_K': np.random.randn(d_model, d_k) * 0.02,
+                'W_V': np.random.randn(d_model, d_k) * 0.02,
+                'W1': np.random.randn(d_model, d_ff) * 0.02,
+                'b1': np.zeros(d_ff),
+                'W2': np.random.randn(d_ff, d_model) * 0.02,
+                'b2': np.zeros(d_model),
+                'd_k': d_k,
+            }
+            self.layers.append(layer)
+    
+    def forward(self, x):
+        """Process through all encoder layers"""
+        layer_outputs = [x.copy()]
+        
+        for i, layer in enumerate(self.layers):
+            # Self-attention sub-layer
+            attn_out, _ = self_attention(
+                x, layer['W_Q'], layer['W_K'], layer['W_V'], layer['d_k']
+            )
+            x = layer_norm(x + attn_out)  # Residual + LayerNorm
+            
+            # Feed-forward sub-layer
+            ff_out = np.maximum(0, x @ layer['W1'] + layer['b1']) @ layer['W2'] + layer['b2']
+            x = layer_norm(x + ff_out)  # Residual + LayerNorm
+            
+            layer_outputs.append(x.copy())
+        
+        return x, layer_outputs
+
+# Build encoder
+np.random.seed(42)
+d_model = 32
+encoder = TransformerEncoder(d_model, num_layers=6)
+
+# Input sequence
+tokens = ["The", "cat", "sat", "on", "the", "mat"]
+x = np.random.randn(len(tokens), d_model)
+
+# Encode
+encoder_output, layer_outputs = encoder.forward(x)
+
+print(f"Encoder: {len(tokens)} tokens → {len(encoder.layers)} layers")
+print(f"\nRepresentation changes per layer:")
+for i in range(len(layer_outputs) - 1):
+    change = np.linalg.norm(layer_outputs[i+1] - layer_outputs[i])
+    print(f"  Layer {i} → {i+1}: Δ = {change:.4f}")
+
+print(f"\nFinal encoder output: {encoder_output.shape}")
+print(f"Each token now carries context from ALL other tokens")
+```
+
+## The Decoder
+
+The decoder generates output **one token at a time**, with two key mechanisms:
+
+### 1. Masked Self-Attention (Causal)
+
+The decoder cannot see future tokens — it must generate left-to-right:
+
+```python
+import numpy as np
+
+def softmax(x, axis=-1):
+    exp_x = np.exp(x - np.max(x, axis=axis, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=axis, keepdims=True)
+
+def masked_self_attention(x, W_Q, W_K, W_V, d_k):
+    """Masked attention: tokens can only see previous positions"""
+    seq_len = x.shape[0]
+    Q, K, V = x @ W_Q, x @ W_K, x @ W_V
+    
+    scores = Q @ K.T / np.sqrt(d_k)
+    
+    # Create causal mask: lower triangular
+    mask = np.triu(np.ones((seq_len, seq_len)) * -1e9, k=1)
+    scores = scores + mask  # Future positions → -infinity
+    
+    weights = softmax(scores)
+    return weights @ V, weights
+
+# Demonstrate masking
+d = 16
+W_Q = np.random.randn(d, d) * 0.1
+W_K = np.random.randn(d, d) * 0.1
+W_V = np.random.randn(d, d) * 0.1
+
+decoder_tokens = ["<start>", "Le", "chat", "est", "assis"]
+x = np.random.randn(len(decoder_tokens), d)
+
+output, weights = masked_self_attention(x, W_Q, W_K, W_V, d)
+
+print("Causal mask effect — attention weights:\n")
+print(f"{'':>10}", end="")
+for t in decoder_tokens:
+    print(f"{t:>8}", end="")
+print()
+
+for i, t in enumerate(decoder_tokens):
+    print(f"{t:>10}", end="")
+    for j in range(len(decoder_tokens)):
+        w = weights[i, j]
+        if w < 0.001:
+            print(f"{'---':>8}", end="")
+        else:
+            print(f"{w:>8.3f}", end="")
+    print()
+
+print("\n'---' = masked out (cannot attend to future tokens)")
+```
+
+### 2. Cross-Attention
+
+The decoder attends to the **encoder's output** to access source information:
+
+```python
+import numpy as np
+
+def softmax(x, axis=-1):
+    exp_x = np.exp(x - np.max(x, axis=axis, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=axis, keepdims=True)
+
+def cross_attention(decoder_x, encoder_output, W_Q, W_K, W_V, d_k):
+    """
+    Cross-attention:
+      Q comes from decoder (what am I looking for?)
+      K, V come from encoder (what does the source say?)
+    """
+    Q = decoder_x @ W_Q     # Query from decoder
+    K = encoder_output @ W_K  # Keys from encoder
+    V = encoder_output @ W_V  # Values from encoder
+    
+    scores = Q @ K.T / np.sqrt(d_k)
+    weights = softmax(scores)
+    return weights @ V, weights
+
+# Source: English, Target: French
+np.random.seed(42)
+d = 16
+
+encoder_tokens = ["The", "cat", "sat", "down"]
+decoder_tokens = ["Le", "chat", "s'est", "assis"]
+
+encoder_output = np.random.randn(len(encoder_tokens), d)
+decoder_x = np.random.randn(len(decoder_tokens), d)
+
+W_Q = np.random.randn(d, d) * 0.1
+W_K = np.random.randn(d, d) * 0.1
+W_V = np.random.randn(d, d) * 0.1
+
+output, weights = cross_attention(decoder_x, encoder_output, W_Q, W_K, W_V, d)
+
+print("Cross-attention: decoder queries → encoder keys\n")
+print(f"{'Decoder →':>12}", end="")
+for t in encoder_tokens:
+    print(f"{t:>8}", end="")
+print(" (Encoder)")
+
+for i, t in enumerate(decoder_tokens):
+    print(f"{t:>12}", end="")
+    for j in range(len(encoder_tokens)):
+        print(f"{weights[i, j]:>8.3f}", end="")
+    most = encoder_tokens[np.argmax(weights[i])]
+    print(f"  ← attends most to '{most}'")
+```
+
+## Complete Decoder Layer
+
+```python
+import numpy as np
+
+def softmax(x, axis=-1):
+    exp_x = np.exp(x - np.max(x, axis=axis, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=axis, keepdims=True)
+
+def layer_norm(x, eps=1e-6):
+    mean = np.mean(x, axis=-1, keepdims=True)
+    std = np.std(x, axis=-1, keepdims=True)
+    return (x - mean) / (std + eps)
+
+class TransformerDecoderLayer:
+    def __init__(self, d_model):
+        d_k = d_model
+        d_ff = d_model * 4
+        s = 0.02
+        
+        # Masked self-attention
+        self.W_Q1 = np.random.randn(d_model, d_k) * s
+        self.W_K1 = np.random.randn(d_model, d_k) * s
+        self.W_V1 = np.random.randn(d_model, d_k) * s
+        
+        # Cross-attention
+        self.W_Q2 = np.random.randn(d_model, d_k) * s
+        self.W_K2 = np.random.randn(d_model, d_k) * s
+        self.W_V2 = np.random.randn(d_model, d_k) * s
+        
+        # Feed-forward
+        self.W1 = np.random.randn(d_model, d_ff) * s
+        self.b1 = np.zeros(d_ff)
+        self.W2 = np.random.randn(d_ff, d_model) * s
+        self.b2 = np.zeros(d_model)
+        self.d_k = d_k
+    
+    def forward(self, x, encoder_output):
+        seq_len = x.shape[0]
+        
+        # 1. Masked self-attention
+        Q, K, V = x @ self.W_Q1, x @ self.W_K1, x @ self.W_V1
+        scores = Q @ K.T / np.sqrt(self.d_k)
+        mask = np.triu(np.ones((seq_len, seq_len)) * -1e9, k=1)
+        scores += mask
+        attn1 = softmax(scores) @ V
+        x = layer_norm(x + attn1)
+        
+        # 2. Cross-attention
+        Q2 = x @ self.W_Q2
+        K2 = encoder_output @ self.W_K2
+        V2 = encoder_output @ self.W_V2
+        scores2 = Q2 @ K2.T / np.sqrt(self.d_k)
+        attn2 = softmax(scores2) @ V2
+        x = layer_norm(x + attn2)
+        
+        # 3. Feed-forward
+        ff = np.maximum(0, x @ self.W1 + self.b1) @ self.W2 + self.b2
+        x = layer_norm(x + ff)
+        
+        return x
+
+# Full forward pass
+np.random.seed(42)
+d_model = 32
+
+# Simulate encoder output
+encoder_output = np.random.randn(5, d_model)  # 5 source tokens
+
+# Decoder input (shifted right target)
+decoder_input = np.random.randn(4, d_model)  # 4 target tokens so far
+
+layer = TransformerDecoderLayer(d_model)
+output = layer.forward(decoder_input, encoder_output)
+
+print(f"Encoder output:   {encoder_output.shape} (source sequence)")
+print(f"Decoder input:    {decoder_input.shape} (target so far)")
+print(f"Decoder output:   {output.shape}")
+print(f"\nEach decoder layer has 3 sub-layers:")
+print(f"  1. Masked self-attention  (within target)")
+print(f"  2. Cross-attention        (target → source)")
+print(f"  3. Feed-forward network   (per position)")
+```
+
+## Encoder-Only vs Decoder-Only vs Encoder-Decoder
+
+Modern models diverge into three architectural families:
+
+| Architecture | Models | Use Case | Key Feature |
+|-------------|--------|----------|-------------|
+| **Encoder-only** | BERT, RoBERTa | Understanding, classification | Bidirectional context |
+| **Decoder-only** | GPT, LLaMA, Mistral | Text generation | Autoregressive |
+| **Encoder-decoder** | T5, BART, mBART | Translation, summarization | Full cross-attention |
+
+```mermaid
+graph LR
+    subgraph "Encoder-Only (BERT)"
+        E1["[CLS] The cat sat [SEP]"] --> E2["Bidirectional<br/>Self-Attention"] --> E3["Classification /<br/>Token labels"]
+    end
+    
+    subgraph "Decoder-Only (GPT)"
+        D1["The cat"] --> D2["Causal<br/>Self-Attention"] --> D3["sat<br/>(next token)"]
+    end
+    
+    subgraph "Encoder-Decoder (T5)"
+        ED1["translate: The cat sat"] --> ED2["Encoder"]
+        ED2 --> ED3["Cross-Attn"]
+        ED4["Le chat"] --> ED3
+        ED3 --> ED5["assis"]
+    end
+    
+    style E2 fill:#475569,stroke:#1e293b,color:#f8fafc
+    style D2 fill:#64748b,stroke:#334155,color:#f8fafc
+    style ED3 fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+### Why GPT Uses Decoder-Only
+
+The key insight: you don't **need** an encoder if you're just generating text. The decoder's masked self-attention is sufficient for language modeling. The cross-attention layers are removed, and the model simply predicts the next token given all previous tokens.
+
+:::tip[Modern Trend]
+As of 2024, **decoder-only** architectures dominate. GPT-4, Claude, LLaMA, Mistral, and most frontier models are decoder-only. The reasoning: a sufficiently large decoder-only model can learn to encode internally.
+:::
+
+## Autoregressive Generation
+
+The decoder generates text one token at a time:
+
+```python
+import numpy as np
+
+def softmax(x):
+    exp_x = np.exp(x - np.max(x))
+    return exp_x / np.sum(exp_x)
+
+def simulate_autoregressive_generation():
+    """Simulate how a decoder generates text step by step"""
+    vocab = ["<start>", "The", "cat", "sat", "on", "the", "mat", "<end>"]
+    
+    # Simulate logits (in reality, these come from the model)
+    np.random.seed(42)
+    
+    generated = ["<start>"]
+    
+    print("Autoregressive generation:\n")
+    
+    for step in range(6):
+        # Simulate model output — logits for each vocab token
+        logits = np.random.randn(len(vocab))
+        
+        # Make the "correct" next token most likely (for demo)
+        if step < len(vocab) - 2:
+            logits[step + 1] += 3.0
+        else:
+            logits[-1] += 3.0
+        
+        probs = softmax(logits)
+        
+        # Greedy selection
+        next_token_idx = np.argmax(probs)
+        next_token = vocab[next_token_idx]
+        
+        # Show the step
+        context = " ".join(generated)
+        print(f"  Step {step + 1}:")
+        print(f"    Context: [{context}]")
+        print(f"    Top predictions: ", end="")
+        top_3 = np.argsort(probs)[-3:][::-1]
+        for idx in top_3:
+            print(f"'{vocab[idx]}'({probs[idx]:.2f}) ", end="")
+        print(f"\n    Selected: '{next_token}'")
+        print()
+        
+        generated.append(next_token)
+        
+        if next_token == "<end>":
+            break
+    
+    print(f"  Final: {' '.join(generated)}")
+
+simulate_autoregressive_generation()
+```
+
+## KV Cache — Why Generation Gets Faster
+
+During generation, previously computed keys and values **don't change**. We can cache them:
+
+```python
+import numpy as np
+
+def demonstrate_kv_cache():
+    """Show why KV caching dramatically speeds up generation"""
+    seq_lengths = [1, 10, 100, 500, 1000]
+    d_model = 512
+    
+    print("Without KV Cache vs With KV Cache:\n")
+    print(f"{'Generated':>10} {'Without Cache':>15} {'With Cache':>15} {'Speedup':>10}")
+    print("-" * 55)
+    
+    for n in seq_lengths:
+        # Without cache: recompute attention over ALL tokens
+        without = n * n * d_model  # Full attention at each step
+        
+        # With cache: only compute attention for NEW token
+        with_cache = n * d_model  # New token attends to cached K, V
+        
+        speedup = without / with_cache if with_cache > 0 else 0
+        
+        print(f"{n:>10} {without:>15,} {with_cache:>15,} {speedup:>9.0f}x")
+    
+    print(f"\nKV cache trades memory for compute — essential for fast inference!")
+
+demonstrate_kv_cache()
+```
+
+## Key Takeaways
+
+1. The **encoder** builds rich bidirectional representations of the input
+2. The **decoder** generates output autoregressively with three sub-layers per block
+3. **Masked self-attention** prevents the decoder from seeing future tokens
+4. **Cross-attention** connects decoder queries to encoder keys/values
+5. Modern models often use **decoder-only** (GPT family) or **encoder-only** (BERT family)
+6. **KV caching** is critical for efficient autoregressive generation
+
+## References
+
+- [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (Vaswani et al., 2017)
+- [BERT: Pre-training of Deep Bidirectional Transformers](https://arxiv.org/abs/1810.04805) (Devlin et al., 2018)
+- [Language Models are Unsupervised Multitask Learners](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) (Radford et al., 2019)
+
+---
+
+**Next**: [Tokenization & Embeddings →](/07-tokenization/)  
+**Previous**: [← Multi-Head Attention Architecture](/05-multi-head-architecture/)

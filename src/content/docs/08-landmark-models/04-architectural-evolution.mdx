@@ -1,0 +1,300 @@
+---
+title: Architectural Evolution Timeline
+description: A chronological view of transformer architecture innovations from 2017 to 2025
+---
+
+# Architectural Evolution Timeline
+
+The transformer has evolved dramatically since 2017. This module maps the key architectural innovations chronologically.
+
+## The Timeline
+
+```mermaid
+timeline
+    title Transformer Architecture Evolution
+    2017 : Transformer (Vaswani et al.)
+         : Sinusoidal PE
+         : Multi-Head Attention
+    2018 : BERT (Google)
+         : GPT-1 (OpenAI)
+         : Pre-train & Fine-tune paradigm
+    2019 : GPT-2 (OpenAI)
+         : T5 (Google)
+         : RoBERTa (Meta)
+         : XLNet (CMU/Google)
+    2020 : GPT-3 (OpenAI)
+         : Vision Transformer (Google)
+         : Scaling Laws (Kaplan et al.)
+    2021 : Codex (OpenAI)
+         : FLAN (Google)
+    2022 : ChatGPT (OpenAI)
+         : InstructGPT / RLHF
+         : Chinchilla scaling (DeepMind)
+         : Stable Diffusion
+         : PaLM (Google)
+    2023 : GPT-4 (OpenAI)
+         : LLaMA 1 & 2 (Meta)
+         : Mistral 7B
+         : Mixtral MoE
+    2024 : LLaMA 3 (Meta)
+         : Claude 3 (Anthropic)
+         : Gemini 1.5 (Google)
+         : DeepSeek V3
+         : Qwen2.5
+```
+
+## Architectural Components: When They Appeared
+
+```python
+def architecture_timeline():
+    """Map when key architectural innovations were introduced"""
+    
+    innovations = [
+        # (Year, Innovation, Introduced By, Used In)
+        (2017, "Multi-Head Attention",         "Vaswani et al.",    "All transformers"),
+        (2017, "Sinusoidal Position Encoding", "Vaswani et al.",    "Original transformer"),
+        (2017, "Post-LN (LayerNorm after)",    "Vaswani et al.",    "Original BERT"),
+        (2018, "Learned Position Embeddings",  "GPT-1 / BERT",     "BERT, GPT-2"),
+        (2019, "Pre-LN (LayerNorm before)",    "GPT-2",            "GPT-2+, most modern"),
+        (2019, "Relative Position Bias",       "T5 / Transformer-XL", "T5, DeBERTa"),
+        (2019, "RMSNorm",                      "Zhang & Sennrich",  "LLaMA, Mistral"),
+        (2020, "Scaling Laws (power laws)",     "Kaplan et al.",    "All large models"),
+        (2020, "SwiGLU / GeGLU activations",   "Shazeer",           "LLaMA, PaLM, T5 v1.1"),
+        (2021, "Rotary Position Emb (RoPE)",   "Su et al.",         "LLaMA, Mistral, Qwen"),
+        (2020, "Sliding Window Attention",     "Beltagy et al.",    "Longformer, Mistral, Gemma"),
+        (2022, "Flash Attention",              "Dao et al.",        "Universal adoption"),
+        (2022, "RLHF for alignment",           "Ouyang et al.",     "ChatGPT, Claude"),
+        (2023, "Grouped Query Attention",      "Ainslie et al.",    "LLaMA 2, Mistral"),
+        (2023, "Mixture of Experts (modern)",  "Mixtral",           "Mixtral, DeepSeek, GPT-4?"),
+        (2024, "Long context (1M+ tokens)",    "Gemini 1.5",       "Gemini, Claude"),
+        (2024, "Multi-token prediction",       "Meta",              "LLaMA 3"),
+    ]
+    
+    print(f"{'Year':>4}  {'Innovation':<32} {'Origin':<20} {'Adopted By'}")
+    print("-" * 90)
+    
+    current_year = None
+    for year, innov, origin, adopted in innovations:
+        year_str = str(year) if year != current_year else "    "
+        current_year = year
+        print(f"{year_str:>4}  {innov:<32} {origin:<20} {adopted}")
+
+architecture_timeline()
+```
+
+## Position Encoding Evolution
+
+One of the most actively evolving components:
+
+```python
+import numpy as np
+
+def position_encoding_evolution():
+    """How position encoding has evolved"""
+    
+    approaches = [
+        {
+            "name": "Sinusoidal PE (2017)",
+            "method": "Fixed sin/cos at different frequencies",
+            "pros": "No parameters, theoretically extendable",
+            "cons": "Limited length generalization in practice",
+            "used_by": "Original Transformer"
+        },
+        {
+            "name": "Learned PE (2018)",
+            "method": "Embedding lookup table for each position",
+            "pros": "Simple, effective",
+            "cons": "Fixed maximum length, no extrapolation",
+            "used_by": "BERT, GPT-1/2/3"
+        },
+        {
+            "name": "Relative Position Bias (2019)",
+            "method": "Learned bias based on distance between tokens",
+            "pros": "Captures relative distance, some generalization",
+            "cons": "Extra computation per attention head",
+            "used_by": "T5, DeBERTa"
+        },
+        {
+            "name": "RoPE (2021)",
+            "method": "Rotate Q/K vectors by position-dependent angles",
+            "pros": "Relative positions, extrapolation, efficient",
+            "cons": "Complex implementation",
+            "used_by": "LLaMA, Mistral, Qwen, Gemma"
+        },
+        {
+            "name": "ALiBi (2022)",
+            "method": "Linear bias subtracted from attention scores",
+            "pros": "Simple, good extrapolation, no parameters",
+            "cons": "Limits long-range attention",
+            "used_by": "BLOOM, MPT"
+        }
+    ]
+    
+    for a in approaches:
+        print(f"  {a['name']}")
+        print(f"    Method:  {a['method']}")
+        print(f"    Pros:    {a['pros']}")
+        print(f"    Cons:    {a['cons']}")
+        print(f"    Used by: {a['used_by']}")
+        print()
+
+position_encoding_evolution()
+```
+
+## Activation Function Evolution
+
+```python
+import numpy as np
+
+def activation_evolution():
+    """Activation functions used in transformer FFNs"""
+    
+    x = np.linspace(-3, 3, 100)
+    
+    activations = {
+        "ReLU (2017)": np.maximum(0, x),
+        "GELU (2018)": x * 0.5 * (1.0 + np.tanh(np.sqrt(2.0/np.pi) * (x + 0.044715*x**3))),
+        "SiLU/Swish (2021)": x * (1.0 / (1.0 + np.exp(-x))),
+    }
+    
+    print("Activation Function Comparison (sampled values):\n")
+    sample_x = [-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0]
+    
+    print(f"{'x':>6}", end="")
+    for name in activations:
+        short = name.split("(")[0].strip()
+        print(f"{short:>12}", end="")
+    print()
+    print("-" * 42)
+    
+    for xi in sample_x:
+        print(f"{xi:>6.1f}", end="")
+        for name, values in activations.items():
+            idx = np.argmin(np.abs(x - xi))
+            print(f"{values[idx]:>12.3f}", end="")
+        print()
+    
+    print(f"\nGELU: smooth, non-monotonic near 0. Used in BERT, GPT.")
+    print(f"SiLU: similar to GELU. Base for SwiGLU (LLaMA, Mistral).")
+
+activation_evolution()
+```
+
+## Normalization Evolution
+
+```python
+import numpy as np
+
+def normalization_comparison():
+    """LayerNorm vs RMSNorm vs DeepNorm"""
+    
+    x = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    
+    # LayerNorm
+    ln_mean = np.mean(x)
+    ln_std = np.std(x)
+    ln = (x - ln_mean) / (ln_std + 1e-6)
+    
+    # RMSNorm (no mean subtraction)
+    rms = np.sqrt(np.mean(x**2))
+    rmsn = x / (rms + 1e-6)
+    
+    print("Normalization Evolution:\n")
+    print(f"  Input:     {x}")
+    print(f"  LayerNorm: {ln.round(3)}")
+    print(f"    Uses: μ={ln_mean:.1f}, σ={ln_std:.3f}")
+    print(f"  RMSNorm:   {rmsn.round(3)}")
+    print(f"    Uses: RMS={rms:.3f} (no mean)")
+    
+    print(f"\n  Placement:")
+    print(f"    Post-LN (2017): x → Sublayer → Add → LN")
+    print(f"    Pre-LN  (2019): x → LN → Sublayer → Add  ← most common now")
+    print(f"    Pre-RMS (2022): x → RMS → Sublayer → Add  ← LLaMA, Mistral")
+    
+    # Speed comparison
+    print(f"\n  Speed (RMSNorm vs LayerNorm):")
+    print(f"    RMSNorm: 1 pass (compute RMS)")
+    print(f"    LayerNorm: 2 passes (compute mean, then std)")
+    print(f"    RMSNorm is ~10-15% faster ← matters at scale!")
+
+normalization_comparison()
+```
+
+## Attention Variants
+
+```python
+def attention_variants():
+    """Overview of attention mechanism variants"""
+    
+    variants = [
+        ("Multi-Head (MHA)", "2017", "Each head: own Q, K, V",
+         "H×d_k Q + H×d_k K + H×d_k V", "Original"),
+        ("Multi-Query (MQA)", "2019", "All heads share one K, V",
+         "H×d_k Q + 1×d_k K + 1×d_k V", "PaLM, Falcon"),
+        ("Grouped-Query (GQA)", "2023", "Groups share K, V", 
+         "H×d_k Q + G×d_k K + G×d_k V", "LLaMA 2, Mistral"),
+    ]
+    
+    print("Attention Key/Value Sharing Strategies:\n")
+    for name, year, desc, cost, models in variants:
+        print(f"  {name} ({year})")
+        print(f"    {desc}")
+        print(f"    Cost: {cost}")
+        print(f"    Used by: {models}\n")
+    
+    # KV cache comparison
+    print("KV Cache Memory (batch=1, seq=4096, d=4096, FP16):\n")
+    d = 4096
+    seq = 4096
+    heads = 32
+    d_k = d // heads
+    layers = 32
+    bytes_per = 2  # FP16
+    
+    mha_cache = 2 * layers * heads * seq * d_k * bytes_per
+    mqa_cache = 2 * layers * 1 * seq * d_k * bytes_per
+    gqa_cache = 2 * layers * 8 * seq * d_k * bytes_per  # 8 KV groups
+    
+    print(f"  MHA (32 KV heads): {mha_cache / 1e9:.2f} GB")
+    print(f"  GQA (8 KV heads):  {gqa_cache / 1e9:.2f} GB ({gqa_cache/mha_cache*100:.0f}%)")
+    print(f"  MQA (1 KV head):   {mqa_cache / 1e9:.2f} GB ({mqa_cache/mha_cache*100:.0f}%)")
+
+attention_variants()
+```
+
+## The Modern Recipe (2024)
+
+The "standard" architecture for a frontier LLM in 2024:
+
+| Component | Choice |
+|-----------|--------|
+| Architecture | Decoder-only |
+| Normalization | Pre-RMSNorm |
+| Position encoding | RoPE |
+| Activation | SwiGLU |
+| Attention | GQA |
+| Tokenizer | BPE (SentencePiece or tiktoken) |
+| Context length | 128K+ tokens |
+| Training | AdamW + cosine LR schedule |
+| Alignment | RLHF or DPO |
+
+## Key Takeaways
+
+1. The transformer architecture has evolved significantly since 2017
+2. **RoPE** has become the standard position encoding
+3. **RMSNorm** replaced LayerNorm for faster computation
+4. **SwiGLU** replaced ReLU/GELU in feed-forward networks
+5. **GQA** reduces KV cache memory without sacrificing quality
+6. Modern models are **decoder-only** with these components combined
+
+## References
+
+- [RoFormer: Enhanced Transformer with Rotary Position Embedding](https://arxiv.org/abs/2104.09864) (Su et al., 2021)
+- [GLU Variants Improve Transformer](https://arxiv.org/abs/2002.05202) (Shazeer, 2020)
+- [FlashAttention: Fast and Memory-Efficient Exact Attention](https://arxiv.org/abs/2205.14135) (Dao et al., 2022)
+- [GQA: Training Generalized Multi-Query Transformer Models](https://arxiv.org/abs/2305.13245) (Ainslie et al., 2023)
+
+---
+
+**Next**: [The Training Process →](/09-training-process/)  
+**Previous**: [← T5, LLaMA & Mistral](/08-landmark-models/03-t5-llama-mistral/)

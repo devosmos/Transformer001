@@ -1,0 +1,400 @@
+---
+title: Efficient Methods
+description: Quantization, distillation, Flash Attention, and other techniques for making transformers practical
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# Efficient Methods
+
+Frontier models have billions of parameters and require massive compute. This module covers the techniques that make transformers practical for deployment.
+
+## The Efficiency Challenge
+
+```python
+def efficiency_challenge():
+    """Why efficiency matters: the cost of running LLMs"""
+    
+    # Memory requirements for inference
+    models = [
+        ("Mistral 7B",    7,    14,    5.25),
+        ("LLaMA 3 8B",    8,    16,    6),
+        ("LLaMA 3 70B",   70,   140,   52.5),
+        ("LLaMA 3.1 405B", 405, 810,   303.75),
+    ]
+    
+    print(f"{'Model':<20} {'Params':>7} {'FP16 Mem':>10} {'INT4 Mem':>10}")
+    print("-" * 50)
+    for name, params, fp16, int4 in models:
+        print(f"{name:<20} {params:>5}B {fp16:>8.1f} GB {int4:>8.2f} GB")
+    
+    print(f"\nA single A100 GPU has 80 GB memory.")
+    print(f"LLaMA 70B at FP16 needs 2× A100s just for parameters!")
+    print(f"INT4 quantization: same model fits on 1× A100.")
+
+efficiency_challenge()
+```
+
+## Quantization
+
+Reduce precision of model weights to use less memory and compute:
+
+### Post-Training Quantization (PTQ)
+
+```python
+import numpy as np
+
+def quantization_demo():
+    """Demonstrate weight quantization"""
+    
+    # Original FP32 weights
+    np.random.seed(42)
+    weights = np.random.randn(8).astype(np.float32)
+    
+    print("Quantization: Reducing Precision\n")
+    print(f"Original (FP32):  {weights.round(4)}")
+    
+    # INT8 quantization: map [-max, max] → [-128, 127]
+    scale_int8 = np.max(np.abs(weights)) / 127
+    int8_weights = np.round(weights / scale_int8).astype(np.int8)
+    int8_dequant = int8_weights * scale_int8
+    int8_error = np.mean(np.abs(weights - int8_dequant))
+    
+    print(f"INT8 quantized:   {int8_weights}")
+    print(f"INT8 dequantized: {int8_dequant.round(4)}")
+    print(f"INT8 avg error:   {int8_error:.6f}")
+    
+    # INT4 quantization: map to [-8, 7]
+    scale_int4 = np.max(np.abs(weights)) / 7
+    int4_weights = np.clip(np.round(weights / scale_int4), -8, 7).astype(np.int8)
+    int4_dequant = int4_weights * scale_int4
+    int4_error = np.mean(np.abs(weights - int4_dequant))
+    
+    print(f"\nINT4 quantized:   {int4_weights}")
+    print(f"INT4 dequantized: {int4_dequant.round(4)}")
+    print(f"INT4 avg error:   {int4_error:.6f}")
+    
+    print(f"\nMemory savings:")
+    print(f"  FP32 → INT8: {32/8}× reduction")
+    print(f"  FP32 → INT4: {32/4}× reduction")
+    print(f"  FP16 → INT4: {16/4}× reduction")
+
+quantization_demo()
+```
+
+### GPTQ and AWQ
+
+Modern quantization methods achieve near-lossless INT4 quantization:
+
+```python
+def quantization_methods():
+    """Compare quantization approaches"""
+    
+    methods = [
+        ("Round-to-Nearest",     "Simple rounding",    "High", "~2% degradation"),
+        ("GPTQ (2022)",          "Optimal per-layer rounding", "Low", "<1% on most tasks"),
+        ("AWQ (2023)",           "Activation-aware: protect salient weights", "Very Low", "<0.5% on most tasks"),
+        ("GGUF/GGML",            "CPU-optimized quantization", "Low", "Runs on CPU!"),
+        ("bitsandbytes NF4",     "Normal Float 4-bit", "Low", "Great for QLoRA"),
+    ]
+    
+    print(f"{'Method':<22} {'Approach':<35} {'Quality Loss':>12}")
+    print("-" * 72)
+    for name, approach, _, quality in methods:
+        print(f"{name:<22} {approach:<35} {quality:>12}")
+    
+    print(f"\nKey insight: not all weights are equally important.")
+    print(f"AWQ keeps ~1% of 'salient' weights at higher precision,")
+    print(f"achieving better quality than uniform quantization.")
+
+quantization_methods()
+```
+
+## Knowledge Distillation
+
+Train a smaller **student** model to mimic a larger **teacher**:
+
+```python
+import numpy as np
+
+def knowledge_distillation():
+    """Demonstrate knowledge distillation"""
+    
+    def softmax(x, temperature=1.0):
+        x = x / temperature
+        exp_x = np.exp(x - np.max(x))
+        return exp_x / np.sum(exp_x)
+    
+    # Teacher model output (large model, "soft" targets)
+    teacher_logits = np.array([5.0, 3.0, 0.5, -1.0, -2.0])
+    vocab = ["cat", "dog", "bird", "car", "table"]
+    
+    print("Knowledge Distillation:\n")
+    
+    # Hard labels (one-hot) vs soft labels (teacher probabilities)
+    hard_label = np.array([1, 0, 0, 0, 0])
+    
+    temperatures = [1.0, 3.0, 5.0]
+    
+    for T in temperatures:
+        soft_probs = softmax(teacher_logits, temperature=T)
+        print(f"  Temperature T={T}:")
+        for w, p in zip(vocab, soft_probs):
+            bar = "█" * int(p * 40)
+            print(f"    {w:<6}: {p:.4f} {bar}")
+        print()
+    
+    print("  Hard label:  [1, 0, 0, 0, 0] — no information about similar classes")
+    print("  Soft (T=3):  Teacher reveals 'dog' is similar to 'cat'!")
+    print("  Higher T → softer distribution → more knowledge transfer")
+    print()
+    print("  Distillation loss = α·CE(student, hard) + (1-α)·KL(student || teacher)")
+    
+    print(f"\n  Examples:")
+    print(f"    DistilBERT: 66M params (60% of BERT), retains 97% performance")
+    print(f"    TinyLLaMA: 1.1B params trained with LLaMA recipe")
+
+knowledge_distillation()
+```
+
+## Flash Attention
+
+**Flash Attention** (Dao et al., 2022) makes attention faster by optimizing GPU memory access patterns:
+
+```python
+import numpy as np
+
+def flash_attention_explanation():
+    """Explain why Flash Attention is faster"""
+    
+    print("Flash Attention: IO-Aware Exact Attention\n")
+    
+    print("Standard Attention:")
+    print("  1. Compute S = QK^T           → Write N×N matrix to HBM")
+    print("  2. Compute P = softmax(S)     → Read N×N, write N×N to HBM") 
+    print("  3. Compute O = PV             → Read N×N + N×d, write N×d")
+    print("  Total HBM reads/writes: O(N²) — memory bound!\n")
+    
+    print("Flash Attention:")
+    print("  Process Q, K, V in BLOCKS that fit in SRAM (fast cache)")
+    print("  Never materialize the full N×N attention matrix!")
+    print("  Use online softmax to compute exact attention.\n")
+    
+    # Speed comparison
+    seq_lengths = [512, 1024, 2048, 4096, 8192, 16384]
+    
+    print(f"{'Seq Length':>10} {'Standard':>12} {'Flash':>12} {'Speedup':>10}")
+    print("-" * 46)
+    
+    for n in seq_lengths:
+        # Standard: O(N² · d) compute + O(N²) memory
+        standard_mem = n * n  # Proportional to N²
+        
+        # Flash: O(N² · d) compute but O(N) memory
+        # Wall-clock speedup comes from fewer HBM accesses
+        flash_mem = n * 64  # Block size constant
+        
+        speedup = standard_mem / flash_mem
+        print(f"{n:>10,} {standard_mem:>12,} {flash_mem:>12,} {speedup:>9.1f}×")
+    
+    print(f"\nFlash Attention is 2-4× faster in practice.")
+    print(f"Flash Attention 2 (2023): 2× faster than Flash Attention 1")
+    print(f"Enables training with much longer context windows!")
+
+flash_attention_explanation()
+```
+
+## Parameter-Efficient Fine-Tuning (PEFT)
+
+Instead of fine-tuning all parameters, modify only a small fraction:
+
+### LoRA: Low-Rank Adaptation
+
+```python
+import numpy as np
+
+def lora_explained():
+    """LoRA: adapt a large model by training small low-rank matrices"""
+    
+    d_model = 4096  # Model dimension
+    rank = 16       # LoRA rank (typically 8-64)
+    
+    print("LoRA: Low-Rank Adaptation\n")
+    
+    print(f"Original weight matrix W: {d_model} × {d_model}")
+    print(f"  Parameters: {d_model * d_model:,}")
+    print()
+    
+    print(f"LoRA decomposes the update:")
+    print(f"  W' = W + α·(A × B)")
+    print(f"  A: {d_model} × {rank}  = {d_model * rank:,} params  (down-project)")
+    print(f"  B: {rank} × {d_model}  = {rank * d_model:,} params  (up-project)")
+    print(f"  Total LoRA params: {2 * d_model * rank:,}")
+    print(f"  Reduction: {d_model * d_model / (2 * d_model * rank):.0f}×\n")
+    
+    # Demonstrate
+    np.random.seed(42)
+    d, r = 8, 2  # Small demo
+    
+    W = np.random.randn(d, d) * 0.1
+    A = np.random.randn(d, r) * 0.01  # Gaussian init
+    B = np.zeros((r, d))                # Zero init (starts as identity)
+    
+    x = np.random.randn(d)
+    
+    # Original output
+    y_original = W @ x
+    
+    # After LoRA training (simulate B learning)
+    B = np.random.randn(r, d) * 0.01
+    alpha = 1.0
+    y_lora = (W + alpha * (A @ B)) @ x
+    
+    delta = np.linalg.norm(y_lora - y_original)
+    print(f"  Demo (d={d}, r={r}):")
+    print(f"    Original output: {y_original[:4].round(3)}...")
+    print(f"    LoRA output:     {y_lora[:4].round(3)}...")
+    print(f"    Delta:           {delta:.4f}")
+    print(f"\n  LoRA adapts the model while keeping original weights FROZEN!")
+    
+    # Real-world savings
+    print(f"\n  Real-world: Fine-tuning LLaMA 70B")
+    total_params = 70e9
+    lora_params = 6 * 2 * 4096 * 16 * 80  # 6 matrices × 2 × d × rank × layers
+    print(f"    Full fine-tune:   {total_params/1e9:.0f}B trainable params ({total_params*2/1e9:.0f} GB FP16)")
+    print(f"    LoRA (r=16):      {lora_params/1e6:.0f}M trainable params ({lora_params*2/1e6:.0f} MB)")
+    print(f"    Reduction: {total_params/lora_params:.0f}×")
+
+lora_explained()
+```
+
+### QLoRA: Quantized LoRA
+
+Combine 4-bit quantization with LoRA for even more efficiency:
+
+```python
+def qlora_explained():
+    """QLoRA: 4-bit base model + LoRA adapters"""
+    
+    print("QLoRA: The Best of Both Worlds\n")
+    
+    approaches = [
+        ("Full Fine-tuning",    "140 GB",  "70B",    "A100 80GB × 4+"),
+        ("LoRA (FP16)",         "140 GB",  "~100M",  "A100 80GB × 2"),
+        ("QLoRA (NF4 + LoRA)",  "35 GB",   "~100M",  "A100 80GB × 1"),
+        ("QLoRA (NF4 + LoRA)",  "35 GB",   "~100M",  "RTX 4090 24GB*"),
+    ]
+    
+    print(f"{'Method':<22} {'Base Model Mem':>14} {'Trainable':>10} {'Hardware'}")
+    print("-" * 65)
+    for method, mem, params, hw in approaches:
+        print(f"{method:<22} {mem:>14} {params:>10} {hw}")
+    
+    print(f"\n* With gradient checkpointing and smaller batch size")
+    print(f"\nQLoRA makes fine-tuning 70B models possible on consumer hardware!")
+
+qlora_explained()
+```
+
+## Speculative Decoding
+
+Speed up autoregressive generation by using a small **draft model**:
+
+```python
+import numpy as np
+
+def speculative_decoding():
+    """Speculative decoding: use a small model to propose tokens"""
+    
+    def softmax(x):
+        exp_x = np.exp(x - np.max(x))
+        return exp_x / np.sum(exp_x)
+    
+    np.random.seed(42)
+    vocab = ["The", "cat", "sat", "on", "the", "mat", "floor", "chair"]
+    
+    print("Speculative Decoding:\n")
+    print("  Problem: Large model generates 1 token per forward pass")
+    print("           Forward pass takes ~50ms for 70B model\n")
+    
+    print("  Solution:")
+    print("  1. Small draft model (7B) generates K candidate tokens quickly")
+    print("  2. Large target model (70B) verifies all K tokens in ONE pass")
+    print("  3. Accept matching tokens, reject and resample from divergence point\n")
+    
+    # Simulate
+    K = 5  # draft tokens
+    
+    print(f"  Draft model proposes {K} tokens: ", end="")
+    draft_tokens = np.random.choice(vocab, K)
+    print(draft_tokens.tolist())
+    
+    # Target model verifies (simulated: accept ~60-80%)
+    accept_mask = np.random.random(K) < 0.7  # 70% acceptance rate
+    
+    accepted = 0
+    for i, (token, accept) in enumerate(zip(draft_tokens, accept_mask)):
+        status = "✓ accept" if accept else "✗ reject (resample here)"
+        print(f"    Token {i+1}: '{token}' → {status}")
+        if accept:
+            accepted += 1
+        else:
+            break
+    
+    print(f"\n  Accepted {accepted}/{K} tokens in 1 target forward pass!")
+    print(f"  Without speculation: {accepted} forward passes needed")
+    print(f"  Speedup: ~{accepted}× (typically 2-3× in practice)")
+
+speculative_decoding()
+```
+
+## Inference Optimization Summary
+
+```python
+def optimization_summary():
+    """Summary of all optimization techniques"""
+    
+    techniques = [
+        ("Quantization (INT4/INT8)",    "Memory", "4-8×",     "< 1%",     "Easy"),
+        ("KV Cache",                     "Speed",  "n×",       "None",     "Standard"),
+        ("Flash Attention",             "Both",   "2-4×",     "None",     "Library"),
+        ("Speculative Decoding",        "Speed",  "2-3×",     "None",     "Moderate"),
+        ("LoRA/QLoRA",                  "Memory", "10-100×",  "< 1%",     "Easy"),
+        ("Knowledge Distillation",      "Memory", "2-6×",     "1-5%",     "Hard"),
+        ("Pruning",                     "Both",   "1.5-3×",   "1-3%",     "Moderate"),
+        ("Continuous Batching",         "Throughput","2-5×",   "None",     "Infrastructure"),
+    ]
+    
+    print(f"{'Technique':<28} {'Target':>8} {'Gain':>8} {'Quality Hit':>12} {'Difficulty'}")
+    print("-" * 75)
+    for name, target, gain, quality, diff in techniques:
+        print(f"{name:<28} {target:>8} {gain:>8} {quality:>12} {diff:>11}")
+    
+    print(f"\nThese techniques are usually COMBINED:")
+    print(f"  Production setup: BF16/INT4 + KV Cache + Flash Attention + Continuous Batching")
+    print(f"  Fine-tuning: QLoRA + Flash Attention + Gradient Checkpointing")
+
+optimization_summary()
+```
+
+## Key Takeaways
+
+1. **Quantization** (INT4/INT8) reduces memory 4-8× with minimal quality loss
+2. **Flash Attention** speeds up attention 2-4× by optimizing memory access patterns
+3. **LoRA** fine-tunes large models by training small low-rank adapter matrices
+4. **QLoRA** combines 4-bit quantization with LoRA for consumer-hardware fine-tuning
+5. **Speculative decoding** uses a small draft model to speed up generation 2-3×
+6. In practice, multiple techniques are **combined** for maximum efficiency
+
+## References
+
+- [FlashAttention: Fast and Memory-Efficient Exact Attention](https://arxiv.org/abs/2205.14135) (Dao et al., 2022)
+- [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685) (Hu et al., 2021)
+- [QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314) (Dettmers et al., 2023)
+- [GPTQ: Accurate Post-Training Quantization](https://arxiv.org/abs/2210.17323) (Frantar et al., 2022)
+- [Fast Inference from Transformers via Speculative Decoding](https://arxiv.org/abs/2211.17192) (Leviathan et al., 2022)
+
+---
+
+**Next**: [RAG & Applications →](/11-rag-applications/)  
+**Previous**: [← The Training Process](/09-training-process/)

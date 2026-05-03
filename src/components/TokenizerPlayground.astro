@@ -1,0 +1,538 @@
+---
+interface Props {
+  title?: string;
+  initialText?: string;
+}
+
+const { 
+  title = 'Tokenizer Playground',
+  initialText = 'The quick brown fox jumps over the lazy dog.'
+} = Astro.props;
+
+const componentId = `tokenizer-${Math.random().toString(36).substr(2, 9)}`;
+---
+
+<div class="interactive-component">
+  <h3>{title}</h3>
+  
+  <div class="tokenizer-playground" id={componentId}>
+    <div class="input-section">
+      <label for="text-input">Enter text to tokenize:</label>
+      <textarea 
+        id="text-input" 
+        class="text-input" 
+        rows="3" 
+        placeholder="Enter some text..."
+      >{initialText}</textarea>
+      <button type="button" class="tokenize-btn">Tokenize</button>
+    </div>
+    
+    <div class="results-section">
+      <div class="tokenizer-result">
+        <h4>🔤 Word-level Tokenization</h4>
+        <div class="tokens word-tokens"></div>
+        <div class="token-count">Tokens: <span class="count">0</span></div>
+      </div>
+      
+      <div class="tokenizer-result">
+        <h4>🧩 BPE Tokenization (GPT-style)</h4>
+        <div class="tokens bpe-tokens"></div>
+        <div class="token-count">Tokens: <span class="count">0</span></div>
+      </div>
+      
+      <div class="tokenizer-result">
+        <h4>🔍 WordPiece Tokenization (BERT-style)</h4>
+        <div class="tokens wordpiece-tokens"></div>
+        <div class="token-count">Tokens: <span class="count">0</span></div>
+      </div>
+      
+      <div class="tokenizer-result">
+        <h4>🌐 SentencePiece Simulation</h4>
+        <div class="tokens sentencepiece-tokens"></div>
+        <div class="token-count">Tokens: <span class="count">0</span></div>
+      </div>
+    </div>
+    
+    <div class="comparison-section">
+      <h4>📊 Tokenization Comparison</h4>
+      <div class="comparison-chart" id="comparison-chart"></div>
+    </div>
+  </div>
+</div>
+
+<script define:vars={{ componentId, initialText }}>
+  class TokenizerPlayground {
+    constructor(containerId, initialText) {
+      this.containerId = containerId;
+      this.container = document.getElementById(containerId);
+      this.textInput = this.container.querySelector('#text-input');
+      this.tokenizeBtn = this.container.querySelector('.tokenize-btn');
+      
+      // Tokenizer result containers
+      this.wordTokens = this.container.querySelector('.word-tokens');
+      this.bpeTokens = this.container.querySelector('.bpe-tokens');
+      this.wordpieceTokens = this.container.querySelector('.wordpiece-tokens');
+      this.sentencepieceTokens = this.container.querySelector('.sentencepiece-tokens');
+      
+      // Count displays
+      this.wordCount = this.container.querySelector('.tokenizer-result:nth-child(1) .count');
+      this.bpeCount = this.container.querySelector('.tokenizer-result:nth-child(2) .count');
+      this.wordpieceCount = this.container.querySelector('.tokenizer-result:nth-child(3) .count');
+      this.sentencepieceCount = this.container.querySelector('.tokenizer-result:nth-child(4) .count');
+      
+      this.init();
+    }
+    
+    init() {
+      this.tokenizeBtn.addEventListener('click', () => this.tokenizeText());
+      
+      // Auto-tokenize on input (debounced)
+      let timeout;
+      this.textInput.addEventListener('input', () => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => this.tokenizeText(), 500);
+      });
+      
+      // Initial tokenization
+      setTimeout(() => this.tokenizeText(), 100);
+    }
+    
+    tokenizeText() {
+      const text = this.textInput.value.trim();
+      if (!text) {
+        this.clearResults();
+        return;
+      }
+      
+      // Simulate different tokenization strategies
+      const wordTokens = this.wordLevelTokenize(text);
+      const bpeTokens = this.simulateBPE(text);
+      const wordpieceTokens = this.simulateWordPiece(text);
+      const sentencepieceTokens = this.simulateSentencePiece(text);
+      
+      // Display results
+      this.displayTokens(this.wordTokens, wordTokens);
+      this.displayTokens(this.bpeTokens, bpeTokens);
+      this.displayTokens(this.wordpieceTokens, wordpieceTokens);
+      this.displayTokens(this.sentencepieceTokens, sentencepieceTokens);
+      
+      // Update counts
+      this.wordCount.textContent = wordTokens.length;
+      this.bpeCount.textContent = bpeTokens.length;
+      this.wordpieceCount.textContent = wordpieceTokens.length;
+      this.sentencepieceCount.textContent = sentencepieceTokens.length;
+      
+      // Update comparison chart
+      this.updateComparisonChart([
+        { name: 'Word-level', count: wordTokens.length },
+        { name: 'BPE', count: bpeTokens.length },
+        { name: 'WordPiece', count: wordpieceTokens.length },
+        { name: 'SentencePiece', count: sentencepieceTokens.length }
+      ]);
+    }
+    
+    wordLevelTokenize(text) {
+      // Simple word-level tokenization with punctuation handling
+      return text.toLowerCase()
+        .replace(/[^\w\s]/g, ' $& ')  // Separate punctuation
+        .split(/\s+/)
+        .filter(token => token.length > 0)
+        .map(token => token.trim());
+    }
+    
+    simulateBPE(text) {
+      // Simplified BPE simulation
+      const chars = text.toLowerCase().split('');
+      const tokens = [];
+      let currentToken = '';
+      
+      // Common BPE merges (simplified)
+      const merges = [
+        'th', 'he', 'in', 'er', 'an', 're', 'ed', 'nd', 'ha', 'to',
+        'en', 'ti', 'es', 'or', 'te', 'of', 'be', 'at', 'se', 'ng',
+        'ing', 'ion', 'the', 'and', 'tion'
+      ];
+      
+      let i = 0;
+      while (i < chars.length) {
+        let foundMerge = false;
+        
+        // Try to find the longest matching merge
+        for (let len = Math.min(8, chars.length - i); len >= 2; len--) {
+          const candidate = chars.slice(i, i + len).join('');
+          if (merges.includes(candidate)) {
+            if (currentToken) {
+              tokens.push(currentToken);
+              currentToken = '';
+            }
+            tokens.push(candidate);
+            i += len;
+            foundMerge = true;
+            break;
+          }
+        }
+        
+        if (!foundMerge) {
+          if (chars[i].match(/\s/)) {
+            if (currentToken) {
+              tokens.push(currentToken);
+              currentToken = '';
+            }
+            if (tokens.length > 0 && !tokens[tokens.length - 1].endsWith('Ġ')) {
+              // Add space marker (GPT-style)
+              tokens.push('Ġ');
+            }
+          } else {
+            currentToken += chars[i];
+          }
+          i++;
+        }
+      }
+      
+      if (currentToken) {
+        tokens.push(currentToken);
+      }
+      
+      return tokens.filter(token => token.length > 0);
+    }
+    
+    simulateWordPiece(text) {
+      // Simplified WordPiece simulation (BERT-style)
+      const words = text.toLowerCase().split(/\s+/);
+      const tokens = [];
+      
+      words.forEach(word => {
+        if (word.length <= 3) {
+          tokens.push(word);
+          return;
+        }
+        
+        // Split longer words into subwords
+        let remaining = word;
+        let isFirst = true;
+        
+        while (remaining.length > 0) {
+          let foundSubword = false;
+          
+          // Try common prefixes/suffixes
+          const commonSubwords = ['un', 'pre', 're', 'ing', 'ed', 'er', 'est', 'ly', 'tion', 'able'];
+          
+          for (const subword of commonSubwords) {
+            if (isFirst && remaining.startsWith(subword) && remaining.length > subword.length) {
+              tokens.push(subword);
+              remaining = remaining.slice(subword.length);
+              foundSubword = true;
+              isFirst = false;
+              break;
+            } else if (!isFirst && remaining.startsWith(subword)) {
+              tokens.push('##' + subword);
+              remaining = remaining.slice(subword.length);
+              foundSubword = true;
+              break;
+            } else if (remaining.endsWith(subword) && remaining.length > subword.length) {
+              const prefix = remaining.slice(0, -subword.length);
+              if (isFirst) {
+                tokens.push(prefix);
+                tokens.push('##' + subword);
+              } else {
+                tokens.push('##' + prefix);
+                tokens.push('##' + subword);
+              }
+              remaining = '';
+              foundSubword = true;
+              break;
+            }
+          }
+          
+          if (!foundSubword) {
+            if (remaining.length <= 4) {
+              tokens.push(isFirst ? remaining : '##' + remaining);
+              remaining = '';
+            } else {
+              const chunk = remaining.slice(0, 3);
+              tokens.push(isFirst ? chunk : '##' + chunk);
+              remaining = remaining.slice(3);
+              isFirst = false;
+            }
+          }
+        }
+      });
+      
+      return tokens;
+    }
+    
+    simulateSentencePiece(text) {
+      // Simplified SentencePiece simulation
+      const processed = text.toLowerCase().replace(/\s/g, '▁');  // SentencePiece space marker
+      const tokens = [];
+      
+      // Common SentencePiece pieces
+      const pieces = ['▁the', '▁and', '▁to', '▁of', '▁in', '▁a', 'ing', 'ion', 'ed', 'er', 'ly'];
+      
+      let i = 0;
+      while (i < processed.length) {
+        let foundPiece = false;
+        
+        for (let len = Math.min(6, processed.length - i); len >= 2; len--) {
+          const candidate = processed.slice(i, i + len);
+          if (pieces.includes(candidate)) {
+            tokens.push(candidate);
+            i += len;
+            foundPiece = true;
+            break;
+          }
+        }
+        
+        if (!foundPiece) {
+          tokens.push(processed[i]);
+          i++;
+        }
+      }
+      
+      return tokens.filter(token => token.length > 0);
+    }
+    
+    displayTokens(container, tokens) {
+      container.innerHTML = '';
+      
+      tokens.forEach(token => {
+        const tokenSpan = document.createElement('span');
+        tokenSpan.className = 'token';
+        tokenSpan.textContent = token;
+        
+        // Add different styling based on token type
+        if (token.startsWith('##')) {
+          tokenSpan.classList.add('subword');
+        } else if (token.startsWith('▁')) {
+          tokenSpan.classList.add('sentencepiece');
+        } else if (token === 'Ġ') {
+          tokenSpan.classList.add('space-marker');
+          tokenSpan.textContent = '[SPACE]';
+        }
+        
+        container.appendChild(tokenSpan);
+      });
+    }
+    
+    updateComparisonChart(data) {
+      const chartContainer = this.container.querySelector('#comparison-chart');
+      chartContainer.innerHTML = '';
+      
+      const maxCount = Math.max(...data.map(d => d.count));
+      
+      data.forEach(item => {
+        const bar = document.createElement('div');
+        bar.className = 'chart-bar';
+        
+        const label = document.createElement('div');
+        label.className = 'chart-label';
+        label.textContent = item.name;
+        
+        const barFill = document.createElement('div');
+        barFill.className = 'chart-fill';
+        barFill.style.width = `${(item.count / maxCount) * 100}%`;
+        
+        const count = document.createElement('div');
+        count.className = 'chart-count';
+        count.textContent = item.count;
+        
+        bar.appendChild(label);
+        bar.appendChild(barFill);
+        bar.appendChild(count);
+        
+        chartContainer.appendChild(bar);
+      });
+    }
+    
+    clearResults() {
+      [this.wordTokens, this.bpeTokens, this.wordpieceTokens, this.sentencepieceTokens].forEach(container => {
+        container.innerHTML = '<span class="no-tokens">No tokens</span>';
+      });
+      
+      [this.wordCount, this.bpeCount, this.wordpieceCount, this.sentencepieceCount].forEach(countEl => {
+        countEl.textContent = '0';
+      });
+      
+      this.container.querySelector('#comparison-chart').innerHTML = '';
+    }
+  }
+  
+  // Initialize when DOM is ready
+  document.addEventListener('DOMContentLoaded', () => {
+    new TokenizerPlayground(componentId, initialText);
+  });
+</script>
+
+<style>
+  .tokenizer-playground {
+    max-width: 100%;
+  }
+  
+  .input-section {
+    margin-bottom: 2rem;
+  }
+  
+  .input-section label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+    color: var(--sl-color-text);
+  }
+  
+  .text-input {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    font-family: var(--sl-font);
+    font-size: 0.875rem;
+    resize: vertical;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    margin-bottom: 0.75rem;
+  }
+  
+  .tokenize-btn {
+    padding: 0.5rem 1rem;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-white);
+    border: none;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+  
+  .tokenize-btn:hover {
+    background: var(--sl-color-accent-high);
+  }
+  
+  .results-section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+  
+  .tokenizer-result {
+    padding: 1rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    background: var(--sl-color-bg-sidebar);
+  }
+  
+  .tokenizer-result h4 {
+    margin: 0 0 0.75rem 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+  }
+  
+  .tokens {
+    min-height: 60px;
+    margin-bottom: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  
+  .token {
+    padding: 0.25rem 0.5rem;
+    background: var(--sl-color-accent-low);
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 0.25rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.75rem;
+    color: var(--sl-color-text);
+  }
+  
+  .token.subword {
+    background: #fef3c7;
+    border-color: #f59e0b;
+    color: #92400e;
+  }
+  
+  [data-theme='dark'] .token.subword {
+    background: #451a03;
+    border-color: #f59e0b;
+    color: #fbbf24;
+  }
+  
+  .token.sentencepiece {
+    background: #ecfdf5;
+    border-color: #10b981;
+    color: #065f46;
+  }
+  
+  [data-theme='dark'] .token.sentencepiece {
+    background: #022c22;
+    border-color: #10b981;
+    color: #34d399;
+  }
+  
+  .token.space-marker {
+    background: #fee2e2;
+    border-color: #ef4444;
+    color: #991b1b;
+  }
+  
+  [data-theme='dark'] .token.space-marker {
+    background: #2d1b1b;
+    border-color: #ef4444;
+    color: #f87171;
+  }
+  
+  .no-tokens {
+    font-style: italic;
+    color: var(--sl-color-gray-5);
+  }
+  
+  .token-count {
+    font-size: 0.75rem;
+    color: var(--sl-color-text-accent);
+    font-weight: 500;
+  }
+  
+  .comparison-section h4 {
+    margin-bottom: 1rem;
+    color: var(--sl-color-text-accent);
+  }
+  
+  .comparison-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  
+  .chart-bar {
+    display: grid;
+    grid-template-columns: 100px 1fr auto;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.5rem;
+    background: var(--sl-color-bg-sidebar);
+    border-radius: 0.375rem;
+  }
+  
+  .chart-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--sl-color-text);
+  }
+  
+  .chart-fill {
+    height: 20px;
+    background: var(--sl-color-accent);
+    border-radius: 0.25rem;
+    transition: width 0.3s ease;
+  }
+  
+  .chart-count {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+    min-width: 30px;
+    text-align: right;
+  }
+</style>

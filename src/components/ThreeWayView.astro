@@ -1,0 +1,111 @@
+---
+import katex from 'katex';
+
+interface Props {
+  title?: string;
+  mathContent: string;
+  codeContent: string;
+  visualContent?: string;
+  codeLanguage?: string;
+}
+
+const {
+  title = 'Concept Breakdown',
+  mathContent,
+  codeContent,
+  visualContent = '',
+  codeLanguage = 'python'
+} = Astro.props;
+
+// Render math at build time — no client-side loading needed
+let renderedMath = '';
+try {
+  const isDisplay = mathContent.startsWith('$$') && mathContent.endsWith('$$');
+  const cleanMath = isDisplay ? mathContent.slice(2, -2) : mathContent.replace(/^\$|\$$/g, '');
+  renderedMath = katex.renderToString(cleanMath, {
+    displayMode: isDisplay,
+    throwOnError: false,
+  });
+} catch (e) {
+  renderedMath = `<code>${mathContent}</code>`;
+}
+---
+
+<div class="twv-component">
+  {title && <h3 class="twv-title">{title}</h3>}
+
+  <div class="twv-panels">
+    <div class="twv-math">
+      <h4>📐 Mathematical Form</h4>
+      <div class="twv-math-body" set:html={renderedMath} />
+    </div>
+
+    <div class="twv-code">
+      <h4>💻 Python Implementation</h4>
+      <pre><code>{codeContent}</code></pre>
+    </div>
+  </div>
+</div>
+
+<style>
+  .twv-component {
+    margin: 2rem 0;
+  }
+
+  .twv-title {
+    margin: 0 0 1rem 0;
+  }
+
+  .twv-panels {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  .twv-math,
+  .twv-code {
+    min-width: 0;
+  }
+
+  @media (max-width: 768px) {
+    .twv-panels {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .twv-math h4,
+  .twv-code h4 {
+    margin: 0 0 0.75rem 0;
+    color: var(--sl-color-text-accent);
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+
+  .twv-math-body {
+    padding: 1.25rem 1rem;
+    background: var(--sl-color-bg-sidebar);
+    border-radius: 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    text-align: center;
+    overflow-x: auto;
+  }
+
+  .twv-code pre {
+    margin: 0;
+    padding: 1rem;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    overflow-x: auto;
+    max-height: 420px;
+    overflow-y: auto;
+  }
+
+  .twv-code code {
+    font-family: var(--sl-font-mono);
+    color: inherit;
+  }
+</style>

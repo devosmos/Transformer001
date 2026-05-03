@@ -1,0 +1,508 @@
+---
+title: The Training Process
+description: How large language models are trained — from pre-training on trillions of tokens to RLHF alignment
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# The Training Process
+
+Training a modern LLM involves multiple stages, enormous compute budgets, and careful engineering. This module covers the complete pipeline.
+
+## The Three Stages of LLM Training
+
+```mermaid
+graph LR
+    subgraph "Stage 1"
+        PT["Pre-training<br/>Predict next token<br/>on trillions of tokens"]
+    end
+    
+    subgraph "Stage 2"
+        SFT["Supervised Fine-tuning<br/>Learn to follow<br/>instructions"]
+    end
+    
+    subgraph "Stage 3"
+        RLHF["RLHF / DPO<br/>Align with human<br/>preferences"]
+    end
+    
+    PT --> SFT --> RLHF
+    
+    style PT fill:#475569,stroke:#1e293b,color:#f8fafc
+    style SFT fill:#64748b,stroke:#334155,color:#f8fafc
+    style RLHF fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+## Stage 1: Pre-training
+
+### Objective: Next Token Prediction
+
+The model learns to predict the next token given all previous tokens:
+
+$$\mathcal{L} = -\sum_{t=1}^{T} \log P(x_t \mid x_1, x_2, \ldots, x_{t-1}; \theta)$$
+
+```python
+import numpy as np
+
+def next_token_prediction_loss():
+    """Demonstrate the cross-entropy loss for language modeling"""
+    
+    def softmax(x):
+        exp_x = np.exp(x - np.max(x))
+        return exp_x / np.sum(exp_x)
+    
+    vocab = ["the", "cat", "sat", "on", "mat", "dog", "ran", "a"]
+    vocab_size = len(vocab)
+    
+    # Training example: "The cat sat on the mat"
+    target_sequence = [0, 1, 2, 3, 0, 4]  # token IDs
+    target_words = [vocab[i] for i in target_sequence]
+    
+    print("Next Token Prediction Training:\n")
+    
+    total_loss = 0
+    for t in range(1, len(target_sequence)):
+        context = target_words[:t]
+        target = target_words[t]
+        target_id = target_sequence[t]
+        
+        # Simulated model logits (random for demo)
+        np.random.seed(t)
+        logits = np.random.randn(vocab_size)
+        logits[target_id] += 2.0  # Model gives some signal
+        
+        probs = softmax(logits)
+        loss = -np.log(probs[target_id])
+        total_loss += loss
+        
+        print(f"  Step {t}: '{' '.join(context)}' → predict '{target}'")
+        print(f"    P('{target}') = {probs[target_id]:.3f}, loss = {loss:.3f}")
+    
+    avg_loss = total_loss / (len(target_sequence) - 1)
+    perplexity = np.exp(avg_loss)
+    print(f"\n  Average loss: {avg_loss:.3f}")
+    print(f"  Perplexity: {perplexity:.1f}")
+    print(f"  (Perplexity = e^loss — lower is better, 1.0 = perfect)")
+
+next_token_prediction_loss()
+```
+
+### Training Data Scale
+
+Modern LLMs train on massive datasets:
+
+```python
+def training_data_comparison():
+    """Compare pre-training data scales"""
+    
+    datasets = [
+        ("GPT-2 (2019)",      "WebText",          40,    1.5),
+        ("GPT-3 (2020)",      "Mixed (Common Crawl etc)", 570, 175),
+        ("LLaMA 1 (2023)",    "Mixed open sources", 1000,  65),
+        ("LLaMA 2 (2023)",    "Mixed",             2000,  70),
+        ("LLaMA 3 (2024)",    "Mixed",             15000, 70),
+        ("DeepSeek V3 (2024)","Mixed",             14800, 671),
+    ]
+    
+    print(f"{'Model':<22} {'Dataset':>25} {'Data (GB)':>10} {'Params':>8}")
+    print("-" * 68)
+    for model, dataset, gb, params in datasets:
+        tokens_est = gb * 0.5  # rough: ~0.5B tokens per GB
+        print(f"{model:<22} {dataset:>25} {gb:>8,} GB {params:>6.0f}B")
+    
+    print(f"\nThe trend: data is growing FASTER than model size.")
+    print(f"LLaMA 3: 15T tokens for 70B params (214 tokens per parameter!)")
+
+training_data_comparison()
+```
+
+### The Optimizer: AdamW
+
+Nearly all LLMs use **AdamW** (Adam with decoupled weight decay):
+
+$$m_t = \beta_1 m_{t-1} + (1 - \beta_1) g_t \quad \text{(first moment)}$$
+$$v_t = \beta_2 v_{t-1} + (1 - \beta_2) g_t^2 \quad \text{(second moment)}$$
+$$\theta_t = \theta_{t-1} - \eta \left( \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} + \lambda \theta_{t-1} \right)$$
+
+```python
+import numpy as np
+
+def adamw_step():
+    """One step of AdamW optimization"""
+    
+    # Typical LLM hyperparameters
+    lr = 3e-4          # Peak learning rate
+    beta1 = 0.9        # First moment decay
+    beta2 = 0.95       # Second moment decay
+    eps = 1e-8         # Numerical stability
+    weight_decay = 0.1  # L2 regularization
+    
+    # Simulated parameter and gradient
+    theta = np.array([1.5, -0.3, 0.8])
+    gradient = np.array([0.1, -0.05, 0.2])
+    
+    # Running averages (initialized)
+    m = np.zeros_like(theta)  # First moment
+    v = np.zeros_like(theta)  # Second moment
+    
+    print("AdamW optimizer step:\n")
+    print(f"  Parameters:  θ = {theta}")
+    print(f"  Gradient:    g = {gradient}")
+    
+    # Update moments
+    m = beta1 * m + (1 - beta1) * gradient
+    v = beta2 * v + (1 - beta2) * gradient**2
+    
+    # Bias correction
+    m_hat = m / (1 - beta1)
+    v_hat = v / (1 - beta2)
+    
+    # Adam update + weight decay
+    adam_update = lr * m_hat / (np.sqrt(v_hat) + eps)
+    decay_update = lr * weight_decay * theta
+    
+    theta_new = theta - adam_update - decay_update
+    
+    print(f"\n  Adam step:   {-adam_update.round(6)}")
+    print(f"  Weight decay: {-decay_update.round(6)}")
+    print(f"  New θ:       {theta_new.round(6)}")
+    
+    print(f"\n  Typical LLM settings:")
+    print(f"    lr = {lr}, β₁ = {beta1}, β₂ = {beta2}")
+    print(f"    weight_decay = {weight_decay}")
+    print(f"    warmup_steps = 2000, then cosine decay")
+
+adamw_step()
+```
+
+### Learning Rate Schedule
+
+```python
+import numpy as np
+
+def lr_schedule():
+    """Cosine learning rate schedule with warmup"""
+    
+    max_lr = 3e-4
+    min_lr = 3e-5  # 10% of peak
+    warmup_steps = 2000
+    total_steps = 100000
+    
+    def get_lr(step):
+        if step < warmup_steps:
+            # Linear warmup
+            return max_lr * step / warmup_steps
+        else:
+            # Cosine decay
+            progress = (step - warmup_steps) / (total_steps - warmup_steps)
+            return min_lr + 0.5 * (max_lr - min_lr) * (1 + np.cos(np.pi * progress))
+    
+    # Sample the schedule
+    checkpoints = [0, 500, 1000, 2000, 5000, 10000, 25000, 50000, 75000, 100000]
+    
+    print(f"Cosine LR Schedule (warmup={warmup_steps:,}, total={total_steps:,}):\n")
+    print(f"{'Step':>10} {'LR':>12} {'Phase':>12}")
+    print("-" * 36)
+    
+    for step in checkpoints:
+        lr = get_lr(step)
+        phase = "warmup" if step < warmup_steps else "cosine decay"
+        bar = "█" * int(lr / max_lr * 20)
+        print(f"{step:>10,} {lr:>12.6f} {phase:>12}  {bar}")
+
+lr_schedule()
+```
+
+### Mixed Precision Training
+
+Modern training uses **float16** or **bfloat16** to halve memory and double throughput:
+
+```python
+import numpy as np
+
+def precision_comparison():
+    """Compare numerical precision formats"""
+    
+    formats = [
+        ("float32 (FP32)", 32, 4, "Full precision baseline"),
+        ("float16 (FP16)", 16, 2, "Half precision, needs loss scaling"),
+        ("bfloat16 (BF16)",16, 2, "Same range as FP32, less precision"),
+        ("float8 (FP8)",    8, 1, "Emerging for inference"),
+        ("int4 (INT4)",     4, 0.5, "Quantized inference only"),
+    ]
+    
+    print(f"{'Format':<18} {'Bits':>5} {'Bytes':>6} {'Notes'}")
+    print("-" * 60)
+    for name, bits, bytes_, notes in formats:
+        print(f"{name:<18} {bits:>5} {bytes_:>6.1f}  {notes}")
+    
+    # Memory savings for a 70B model
+    params_b = 70
+    print(f"\nMemory for {params_b}B parameter model:")
+    for name, bits, bytes_, _ in formats:
+        mem_gb = params_b * 1e9 * bytes_ / 1e9
+        print(f"  {name:<18} {mem_gb:>8.1f} GB")
+    
+    print(f"\n  Training typically uses BF16 + FP32 master weights")
+    print(f"  Total training memory ≈ 16-20× parameter count in bytes")
+
+precision_comparison()
+```
+
+## Stage 2: Supervised Fine-Tuning (SFT)
+
+After pre-training, the model can complete text but doesn't follow instructions. SFT teaches it to be helpful:
+
+```python
+def sft_examples():
+    """Supervised Fine-Tuning: instruction-response pairs"""
+    
+    examples = [
+        {
+            "instruction": "Explain what a transformer is in simple terms.",
+            "response": "A transformer is a type of AI architecture that processes text by looking at all words simultaneously (not one-by-one like older models). It uses 'attention' to figure out which words are related to each other, no matter how far apart they are in the text."
+        },
+        {
+            "instruction": "Write a Python function to reverse a string.",
+            "response": "```python\ndef reverse_string(s: str) -> str:\n    return s[::-1]\n```"
+        },
+        {
+            "instruction": "What's the capital of France?",
+            "response": "The capital of France is Paris."
+        }
+    ]
+    
+    print("SFT Training Data Format:\n")
+    for i, ex in enumerate(examples):
+        print(f"  Example {i+1}:")
+        print(f"    Instruction: \"{ex['instruction'][:60]}...\"")
+        print(f"    Response:    \"{ex['response'][:60]}...\"")
+        print()
+    
+    print("Typical SFT datasets: 10K-100K high-quality instruction pairs")
+    print("Loss is computed ONLY on the response tokens (not the instruction)")
+
+sft_examples()
+```
+
+## Stage 3: RLHF — Reinforcement Learning from Human Feedback
+
+RLHF aligns the model's outputs with human preferences by training a reward model and optimizing against it:
+
+```mermaid
+graph TB
+    subgraph "Step 1: Collect Comparisons"
+        P["Prompt"] --> G1["Response A"]
+        P --> G2["Response B"]
+        G1 --> H["Human ranks:<br/>A > B"]
+        G2 --> H
+    end
+    
+    subgraph "Step 2: Train Reward Model"
+        H --> RM["Reward Model<br/>(predicts human preference)"]
+    end
+    
+    subgraph "Step 3: PPO Optimization"
+        RM --> PPO["Policy Gradient<br/>(PPO algorithm)"]
+        LM["Language Model"] --> PPO
+        PPO --> ALM["Aligned LM"]
+    end
+    
+    style RM fill:#475569,stroke:#1e293b,color:#f8fafc
+    style ALM fill:#0f766e,stroke:#134e4a,color:#f8fafc
+```
+
+```python
+import numpy as np
+
+def rlhf_reward_model():
+    """Demonstrate reward model training"""
+    
+    def sigmoid(x):
+        return 1 / (1 + np.exp(-x))
+    
+    # Human preference pairs
+    comparisons = [
+        {
+            "prompt": "Explain quantum physics",
+            "chosen": "Quantum physics studies the behavior of matter at atomic scales...",
+            "rejected": "Quantum physics is when things are really small and weird...",
+            "chosen_score": 0.8,
+            "rejected_score": 0.3,
+        },
+        {
+            "prompt": "Write a haiku about code",
+            "chosen": "Lines of logic flow\nBugs hide in the brackets deep\nTests bring peace of mind",
+            "rejected": "Code is really cool\nI like programming a lot\nComputers are great",
+            "chosen_score": 0.9,
+            "rejected_score": 0.2,
+        }
+    ]
+    
+    print("Reward Model Training:\n")
+    
+    total_loss = 0
+    for comp in comparisons:
+        # Bradley-Terry loss:
+        # L = -log(σ(r_chosen - r_rejected))
+        diff = comp["chosen_score"] - comp["rejected_score"]
+        prob = sigmoid(diff)
+        loss = -np.log(prob)
+        total_loss += loss
+        
+        print(f"  Prompt: \"{comp['prompt']}\"")
+        print(f"    Chosen score:   {comp['chosen_score']:.2f}")
+        print(f"    Rejected score: {comp['rejected_score']:.2f}")
+        print(f"    P(chosen > rejected) = σ({diff:.1f}) = {prob:.3f}")
+        print(f"    Loss = -log({prob:.3f}) = {loss:.4f}")
+        print()
+    
+    print(f"  Bradley-Terry objective:")
+    print(f"  L = -E[log σ(r_w - r_l)]")
+    print(f"  Average loss: {total_loss/len(comparisons):.4f}")
+
+rlhf_reward_model()
+```
+
+### PPO: Proximal Policy Optimization
+
+PPO is the RL algorithm used to optimize the language model against the reward model:
+
+$$\mathcal{L}_{PPO} = \mathbb{E}\left[\min\left(r_t(\theta)\hat{A}_t, \; \text{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_t\right)\right]$$
+
+With a **KL divergence penalty** to prevent the model from deviating too far from the SFT model:
+
+$$\mathcal{L} = \mathcal{L}_{PPO} - \beta \cdot D_{KL}(\pi_\theta \| \pi_{ref})$$
+
+## DPO: Direct Preference Optimization (Simpler Alternative)
+
+**DPO** (2023) eliminates the need for a separate reward model and RL training:
+
+$$\mathcal{L}_{DPO} = -\mathbb{E}\left[\log \sigma\left(\beta \log \frac{\pi_\theta(y_w|x)}{\pi_{ref}(y_w|x)} - \beta \log \frac{\pi_\theta(y_l|x)}{\pi_{ref}(y_l|x)}\right)\right]$$
+
+```python
+import numpy as np
+
+def dpo_vs_rlhf():
+    """Compare RLHF and DPO training pipelines"""
+    
+    print("RLHF vs DPO Comparison:\n")
+    
+    comparison = [
+        ("Components needed",   "SFT model + Reward model + PPO", "SFT model + preference data"),
+        ("Training complexity",  "3 separate training stages",     "1 training stage"),
+        ("Stability",           "RL can be unstable",              "Standard supervised loss"),
+        ("Memory",              "4 models in memory",              "2 models in memory"),
+        ("Quality",             "Proven at scale (ChatGPT)",       "Comparable results"),
+        ("Adoption (2024)",     "OpenAI, Anthropic",               "Meta, Mistral, others"),
+    ]
+    
+    print(f"{'Aspect':<22} {'RLHF':<35} {'DPO'}")
+    print("-" * 90)
+    for aspect, rlhf, dpo in comparison:
+        print(f"{aspect:<22} {rlhf:<35} {dpo}")
+    
+    print(f"\nDPO is increasingly popular due to simplicity.")
+    print(f"Both achieve human-aligned behavior from preference data.")
+
+dpo_vs_rlhf()
+```
+
+## Training Compute Costs
+
+```python
+def training_costs():
+    """Estimate training compute in FLOPs and cost"""
+    
+    # Approximate FLOPs: 6 × N × D (parameters × tokens)
+    models = [
+        ("GPT-3 (175B)",     175e9,  300e9,   2020),
+        ("LLaMA 65B",        65e9,   1.4e12,  2023),
+        ("LLaMA 2 70B",      70e9,   2e12,    2023),
+        ("LLaMA 3 70B",      70e9,   15e12,   2024),
+        ("LLaMA 3.1 405B",   405e9,  15e12,   2024),
+    ]
+    
+    print(f"{'Model':<20} {'FLOPs':>14} {'Est. GPU-hours':>16} {'Est. Cost':>12}")
+    print("-" * 65)
+    
+    for name, params, tokens, year in models:
+        flops = 6 * params * tokens
+        
+        # A100 GPU: ~312 TFLOPS (BF16), ~50% utilization
+        gpu_tflops = 312 * 0.5
+        gpu_hours = flops / (gpu_tflops * 1e12 * 3600)
+        
+        # Cost: ~$2/GPU-hour (cloud)
+        cost = gpu_hours * 2
+        
+        flops_str = f"{flops:.1e}"
+        print(f"{name:<20} {flops_str:>14} {gpu_hours:>14,.0f} h ${cost:>10,.0f}")
+    
+    print(f"\nRule of thumb: FLOPs ≈ 6 × Parameters × Tokens")
+    print(f"This counts forward + backward pass computation")
+
+training_costs()
+```
+
+## Distributed Training
+
+Large models don't fit on a single GPU. Multiple parallelism strategies are used:
+
+```python
+def distributed_training():
+    """How large models are trained across many GPUs"""
+    
+    strategies = [
+        ("Data Parallelism", 
+         "Same model on each GPU, different data batches",
+         "Easy, limited by model size per GPU"),
+        ("Tensor Parallelism",
+         "Split individual layers across GPUs",
+         "Splits matrix multiplies, requires fast interconnect"),
+        ("Pipeline Parallelism",
+         "Different layers on different GPUs",
+         "Forward pass flows through pipeline of GPUs"),
+        ("ZeRO (DeepSpeed)",
+         "Partition optimizer states, gradients, parameters",
+         "Reduces memory per GPU dramatically"),
+        ("FSDP (PyTorch)",
+         "Fully Sharded Data Parallelism",
+         "Shards parameters + gradients + optimizer states"),
+    ]
+    
+    print("Distributed Training Strategies:\n")
+    for name, desc, note in strategies:
+        print(f"  {name}")
+        print(f"    How:  {desc}")
+        print(f"    Note: {note}\n")
+    
+    # Example setup
+    print("Example: Training LLaMA 3 70B")
+    print("  GPUs: ~6,000 H100s")
+    print("  Parallelism: Tensor (8-way) × Pipeline (4-way) × Data (188-way)")
+    print("  Training time: ~25 days")
+    print("  Interconnect: 400 Gbps InfiniBand")
+
+distributed_training()
+```
+
+## Key Takeaways
+
+1. Training has **three stages**: pre-training → SFT → RLHF/DPO
+2. Pre-training minimizes **next-token prediction loss** on trillions of tokens  
+3. **AdamW** with cosine LR schedule and warmup is the standard optimizer
+4. **RLHF** trains a reward model from human preferences, then optimizes with PPO
+5. **DPO** is a simpler alternative that skips the reward model and RL stages
+6. Training frontier models requires **thousands of GPUs** and **millions of dollars**
+
+## References
+
+- [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155) (Ouyang et al., 2022)
+- [Direct Preference Optimization](https://arxiv.org/abs/2305.18290) (Rafailov et al., 2023)
+- [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361) (Kaplan et al., 2020)
+- [ZeRO: Memory Optimizations Toward Training Trillion Parameter Models](https://arxiv.org/abs/1910.02054) (Rajbhandari et al., 2020)
+
+---
+
+**Next**: [Efficient Methods →](/10-efficient-methods/)  
+**Previous**: [← Architectural Evolution](/08-landmark-models/04-architectural-evolution/)

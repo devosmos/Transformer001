@@ -1,0 +1,343 @@
+---
+title: Self-Attention Deep Dive
+description: Understand the core mechanism that makes transformers so powerful
+---
+
+import ThreeWayView from '../../../components/ThreeWayView.astro';
+import PyodideRunner from '../../../components/PyodideRunner.astro';
+import AttentionHeatmap from '../../../components/AttentionHeatmap.astro';
+
+# Self-Attention: The Heart of Transformers
+
+Self-attention is the revolutionary mechanism that allows transformers to process sequences in parallel while capturing long-range dependencies. Let's build this up step by step.
+
+## The Core Intuition
+
+Imagine reading the sentence: *"The animal didn't cross the street because **it** was too tired."*
+
+When you see "it", you automatically know it refers to "animal", not "street". Self-attention gives transformers this same ability—to connect related words regardless of distance.
+
+## Query, Key, Value: The Attention Trinity
+
+Self-attention uses three matrices derived from the input:
+
+- **Query (Q)**: *"What am I looking for?"*
+- **Key (K)**: *"What do I represent?"*  
+- **Value (V)**: *"What information do I contain?"*
+
+<ThreeWayView
+  title="QKV Transformation"
+  mathContent="$$\mathbf{Q} = \mathbf{X}\mathbf{W}_Q \quad \mathbf{K} = \mathbf{X}\mathbf{W}_K \quad \mathbf{V} = \mathbf{X}\mathbf{W}_V$$"
+  codeContent={`import numpy as np
+
+# Input: 4 tokens, 6-dimensional embeddings
+X = np.array([
+    [1.0, 0.5, 0.2, 0.8, 0.1, 0.9],  # Token 1
+    [0.3, 1.0, 0.6, 0.2, 0.7, 0.4],  # Token 2  
+    [0.8, 0.2, 1.0, 0.5, 0.3, 0.6],  # Token 3
+    [0.1, 0.9, 0.4, 1.0, 0.8, 0.2]   # Token 4
+])
+
+# Weight matrices (normally learned during training)
+d_k = 4  # Dimension of Q, K
+d_model = 6  # Input dimension
+
+W_Q = np.random.randn(d_model, d_k) * 0.1
+W_K = np.random.randn(d_model, d_k) * 0.1  
+W_V = np.random.randn(d_model, d_k) * 0.1
+
+# Compute Q, K, V
+Q = X @ W_Q
+K = X @ W_K  
+V = X @ W_V
+
+print(f"Input X shape: {X.shape}")
+print(f"Q shape: {Q.shape}")
+print(f"K shape: {K.shape}")
+print(f"V shape: {V.shape}")
+print("\\nQuery matrix Q:")
+print(Q)`}
+/>
+
+## Scaled Dot-Product Attention
+
+The magic happens when we compute attention scores using the famous equation:
+
+<ThreeWayView
+  title="Attention Formula"
+  mathContent="$$\text{Attention}(Q,K,V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V$$"
+  codeContent={`def scaled_dot_product_attention(Q, K, V):
+    """
+    Compute scaled dot-product attention
+    
+    Args:
+        Q: Query matrix (seq_len, d_k)
+        K: Key matrix (seq_len, d_k)  
+        V: Value matrix (seq_len, d_v)
+    
+    Returns:
+        output: Attention output (seq_len, d_v)
+        attention_weights: Attention weights (seq_len, seq_len)
+    """
+    d_k = Q.shape[-1]
+    
+    # Step 1: Compute attention scores
+    scores = np.matmul(Q, K.transpose(-2, -1))
+    
+    # Step 2: Scale by sqrt(d_k)
+    scaled_scores = scores / np.sqrt(d_k)
+    
+    # Step 3: Apply softmax
+    attention_weights = softmax(scaled_scores)
+    
+    # Step 4: Multiply by values
+    output = np.matmul(attention_weights, V)
+    
+    return output, attention_weights
+
+def softmax(x):
+    """Numerically stable softmax"""
+    exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=-1, keepdims=True)`}
+/>
+
+Let's break this down step by step:
+
+### Step 1: Compute Raw Attention Scores
+
+<PyodideRunner
+  title="Step 1: Raw Attention Scores"
+  initialCode={`import numpy as np
+
+# Simple example with 3 tokens
+Q = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1], 
+              [1, 1, 0, 0]])
+
+K = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1],
+              [0, 0, 1, 1]])
+
+# Raw attention scores: how much each query attends to each key
+raw_scores = Q @ K.T
+
+print("Query Q:")
+print(Q)
+print("\\nKey K:")  
+print(K)
+print("\\nRaw attention scores (Q @ K^T):")
+print(raw_scores)
+
+# Each row shows how much token i attends to all tokens
+print("\\nInterpretation:")
+print(f"Token 0 attends most to token: {np.argmax(raw_scores[0])}")
+print(f"Token 1 attends most to token: {np.argmax(raw_scores[1])}")
+print(f"Token 2 attends most to token: {np.argmax(raw_scores[2])}")`}
+/>
+
+### Step 2: Scale by √d_k
+
+Why divide by √d_k? **Gradient stability!** Without scaling, dot products can become very large, pushing softmax into saturation where gradients vanish.
+
+<PyodideRunner
+  title="Step 2: Scaling Effect"
+  initialCode={`import numpy as np
+
+def softmax(x):
+    exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=-1, keepdims=True)
+
+# Demonstrate scaling effect
+large_scores = np.array([[10, 1, 1],
+                        [1, 10, 1], 
+                        [1, 1, 10]])
+
+small_scores = large_scores / np.sqrt(4)  # d_k = 4
+
+print("Large scores:")
+print(large_scores)
+print("\\nSoftmax of large scores:")
+print(softmax(large_scores))
+
+print("\\nScaled scores (/ √4 = 2):")
+print(small_scores)
+print("\\nSoftmax of scaled scores:")
+print(softmax(small_scores))
+
+print("\\nNotice: Scaling prevents over-confident attention!")`}
+/>
+
+### Step 3: Softmax - Converting to Probabilities
+
+Softmax ensures attention weights sum to 1 for each token:
+
+<PyodideRunner
+  title="Step 3: Softmax Attention Weights"
+  initialCode={`import numpy as np
+
+def softmax(x):
+    exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=-1, keepdims=True)
+
+# Our scaled scores
+Q = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1], 
+              [1, 1, 0, 0]])
+K = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1],
+              [0, 0, 1, 1]])
+
+d_k = 4
+scaled_scores = (Q @ K.T) / np.sqrt(d_k)
+
+# Apply softmax
+attention_weights = softmax(scaled_scores)
+
+print("Scaled scores:")
+print(scaled_scores)
+print("\\nAttention weights (after softmax):")
+print(attention_weights)
+
+# Verify they sum to 1
+print("\\nRow sums (should be 1.0):")
+print(np.sum(attention_weights, axis=1))
+
+print("\\nInterpretation:")
+for i in range(3):
+    most_attended = np.argmax(attention_weights[i])
+    weight = attention_weights[i, most_attended]
+    print(f"Token {i} pays {weight:.3f} attention to token {most_attended}")`}
+/>
+
+### Step 4: Weighted Sum of Values
+
+Finally, we use attention weights to create a weighted combination of values:
+
+<AttentionHeatmap
+  tokens={["The", "cat", "sat", "on", "mat"]}
+  attentionWeights={[
+    [0.8, 0.1, 0.05, 0.03, 0.02],
+    [0.15, 0.6, 0.15, 0.05, 0.05],
+    [0.1, 0.3, 0.4, 0.15, 0.05],
+    [0.05, 0.1, 0.25, 0.5, 0.1],
+    [0.02, 0.03, 0.05, 0.1, 0.8]
+  ]}
+  title="Interactive Attention Heatmap"
+/>
+
+<PyodideRunner
+  title="Step 4: Complete Self-Attention"
+  initialCode={`import numpy as np
+
+def softmax(x):
+    exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+    return exp_x / np.sum(exp_x, axis=-1, keepdims=True)
+
+def self_attention(Q, K, V):
+    """Complete self-attention computation"""
+    d_k = Q.shape[-1]
+    
+    # 1. Raw scores
+    scores = Q @ K.T
+    
+    # 2. Scale  
+    scaled_scores = scores / np.sqrt(d_k)
+    
+    # 3. Softmax
+    attention_weights = softmax(scaled_scores)
+    
+    # 4. Weighted sum of values
+    output = attention_weights @ V
+    
+    return output, attention_weights
+
+# Example with actual values
+Q = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1], 
+              [1, 1, 0, 0]])
+
+K = np.array([[1, 0, 1, 0],
+              [0, 1, 0, 1],
+              [0, 0, 1, 1]])
+
+V = np.array([[2, 1, 3, 0],   # Values for token 0
+              [1, 3, 0, 2],   # Values for token 1  
+              [3, 0, 1, 1]])  # Values for token 2
+
+output, weights = self_attention(Q, K, V)
+
+print("Value matrix V:")
+print(V)
+print("\\nAttention weights:")
+print(weights)
+print("\\nSelf-attention output:")
+print(output)
+
+print("\\nExample: Token 0's output is a weighted combination:")
+print(f"Output[0] = {weights[0,0]:.3f} * V[0] + {weights[0,1]:.3f} * V[1] + {weights[0,2]:.3f} * V[2]")
+manual = weights[0,0] * V[0] + weights[0,1] * V[1] + weights[0,2] * V[2]
+print(f"Manual calculation: {manual}")
+print(f"Computed output[0]: {output[0]}")
+print("They match!")`}
+/>
+
+## Why Self-Attention Works
+
+Self-attention is powerful because it:
+
+1. **Processes in parallel**: Unlike RNNs, all positions computed simultaneously
+2. **Captures long-range dependencies**: Direct connections between any two positions
+3. **Dynamic attention**: Attention pattern depends on the actual content, not just position
+4. **Differentiable**: Can be trained end-to-end with backpropagation
+
+## Computational Complexity
+
+The attention mechanism has **quadratic complexity** in sequence length:
+
+<ThreeWayView
+  title="Attention Complexity"
+  mathContent="$$\mathcal{O}(n^2 \cdot d)$$"
+  codeContent={`# Analyzing computational complexity
+
+def attention_complexity(seq_len, d_model):
+    """
+    Compute operations for self-attention
+    """
+    # QK^T computation: (n, d) @ (d, n) = (n, n) 
+    qk_ops = seq_len * seq_len * d_model
+    
+    # Softmax: applied to (n, n) matrix
+    softmax_ops = seq_len * seq_len
+    
+    # Attention @ V: (n, n) @ (n, d) = (n, d)
+    av_ops = seq_len * seq_len * d_model
+    
+    total = qk_ops + softmax_ops + av_ops
+    return total, qk_ops, av_ops
+
+# Compare different sequence lengths
+for n in [10, 100, 1000, 5000]:
+    total, qk, av = attention_complexity(n, d_model=512)
+    print(f"Seq len {n:4d}: {total:12,} ops (QK^T: {qk:10,}, A@V: {av:10,})")
+    
+print("\\nNotice: Operations grow as n²!")
+print("This is why long sequences are expensive for transformers.")`}
+/>
+
+This quadratic scaling is why techniques like **attention patterns** (sparse, sliding window) and **alternative architectures** (Mamba, State Space Models) are active research areas.
+
+## Key Insights
+
+1. **Self-attention connects every position to every other position**
+2. **The attention pattern is learned dynamically based on content** 
+3. **Scaling prevents softmax saturation and gradient issues**
+4. **Complexity is O(n²) in sequence length**
+5. **The mechanism is fully differentiable and parallelizable**
+
+## What's Next?
+
+You now understand the core self-attention mechanism! Next, we'll see how **multi-head attention** gives transformers multiple "attention perspectives" simultaneously.
+
+---
+
+**Previous**: [← The "Attention Is All You Need" Paper](/03-attention-is-all-you-need/)

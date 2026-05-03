@@ -1,0 +1,215 @@
+---
+interface Props {
+  initialCode?: string;
+  title?: string;
+  packages?: string[];
+}
+
+const { initialCode = '', title = 'Python Playground', packages = ['numpy'] } = Astro.props;
+---
+
+<div class="interactive-component pyodide-runner">
+  <h3>{title}</h3>
+  <div class="pyodide-container">
+    <textarea 
+      class="pyodide-editor" 
+      id={`editor-${Math.random().toString(36).substr(2, 9)}`}
+      placeholder="# Enter your Python code here...
+import numpy as np
+
+# Example: Create a simple attention weight matrix
+Q = np.array([[1, 0], [0, 1]])
+K = np.array([[1, 1], [0, 1]])
+attention_scores = np.dot(Q, K.T)
+print('Attention scores:', attention_scores)"
+    >{initialCode}</textarea>
+    
+    <div class="pyodide-controls">
+      <button class="pyodide-run-btn" type="button">
+        Run Code
+      </button>
+      <span class="pyodide-status"><span class="status-dot"></span>Ready</span>
+    </div>
+    
+    <div class="pyodide-output" style="display: none;"></div>
+  </div>
+</div>
+
+<script>
+  class PyodideRunner {
+    constructor(container) {
+      this.container = container;
+      this.editor = container.querySelector('.pyodide-editor');
+      this.runBtn = container.querySelector('.pyodide-run-btn');
+      this.output = container.querySelector('.pyodide-output');
+      this.status = container.querySelector('.pyodide-status');
+      this.pyodide = null;
+      this.isLoading = false;
+      
+      this.init();
+    }
+    
+    init() {
+      this.runBtn.addEventListener('click', () => this.runCode());
+      
+      // Add Ctrl+Enter shortcut
+      this.editor.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          this.runCode();
+        }
+      });
+    }
+    
+    async loadPyodide() {
+      if (this.pyodide) return this.pyodide;
+      if (this.isLoading) return null;
+      
+      this.isLoading = true;
+      this.updateStatus('Loading Python environment...');
+      this.runBtn.disabled = true;
+      
+      try {
+        // Load Pyodide from CDN
+        if (!window.loadPyodide) {
+          const script = document.createElement('script');
+          script.src = 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js';
+          document.head.appendChild(script);
+          
+          await new Promise((resolve, reject) => {
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Failed to load Pyodide'));
+            setTimeout(() => reject(new Error('Pyodide load timeout')), 15000);
+          });
+        }
+        
+        this.pyodide = await window.loadPyodide({
+          indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/'
+        });
+        
+        // Install common packages
+        await this.pyodide.loadPackage(['numpy', 'matplotlib']);
+        
+        // Setup output capture
+        this.pyodide.runPython(`
+import sys
+import io
+from contextlib import redirect_stdout, redirect_stderr
+
+class OutputCapture:
+    def __init__(self):
+        self.stdout = io.StringIO()
+        self.stderr = io.StringIO()
+    
+    def capture(self, code):
+        self.stdout.seek(0)
+        self.stdout.truncate(0)
+        self.stderr.seek(0) 
+        self.stderr.truncate(0)
+        
+        try:
+            with redirect_stdout(self.stdout), redirect_stderr(self.stderr):
+                exec(code, globals())
+            return {
+                'success': True,
+                'stdout': self.stdout.getvalue(),
+                'stderr': self.stderr.getvalue()
+            }
+        except Exception as e:
+            return {
+                'success': False,
+                'stdout': self.stdout.getvalue(),
+                'stderr': str(e)
+            }
+
+output_capture = OutputCapture()
+        `);
+        
+        this.updateStatus('Ready');
+        this.runBtn.disabled = false;
+        this.isLoading = false;
+        
+        return this.pyodide;
+      } catch (error) {
+        this.updateStatus(`Error loading Python: ${error.message}`);
+        this.runBtn.disabled = false;
+        this.isLoading = false;
+        throw error;
+      }
+    }
+    
+    async runCode() {
+      const code = this.editor.value.trim();
+      if (!code) return;
+      
+      this.output.style.display = 'block';
+      this.output.textContent = 'Running...';
+      this.runBtn.disabled = true;
+      
+      try {
+        const pyodide = await this.loadPyodide();
+        if (!pyodide) {
+          this.showError('Failed to load Python environment');
+          return;
+        }
+        
+        // Execute code through our capture system
+        // Encode user code as base64 to avoid any quoting issues
+        const b64 = btoa(unescape(encodeURIComponent(code)));
+        const proxy = pyodide.runPython(
+          `import base64 as _b64; output_capture.capture(_b64.b64decode('${b64}').decode('utf-8'))`
+        );
+        // Convert Pyodide PyProxy dict to a plain JS Map, then to object
+        const resultMap = proxy.toJs();
+        proxy.destroy();
+        const result = Object.fromEntries(resultMap);
+        
+        let outputText = '';
+        if (result.stdout) outputText += result.stdout;
+        if (result.stderr && result.success) outputText += result.stderr;
+        
+        if (result.success) {
+          this.output.classList.remove('error');
+          this.output.textContent = outputText || '(No output)';
+        } else {
+          this.output.classList.add('error');
+          this.output.textContent = `Error: ${result.stderr}`;
+        }
+      } catch (error) {
+        this.showError(error.message);
+      } finally {
+        this.runBtn.disabled = false;
+      }
+    }
+    
+    showError(message) {
+      this.output.style.display = 'block';
+      this.output.classList.add('error');
+      this.output.textContent = `Error: ${message}`;
+    }
+    
+    updateStatus(message) {
+      const dot = this.status.querySelector('.status-dot');
+      if (dot) {
+        if (message === 'Ready') dot.style.background = '#22c55e';
+        else if (message.startsWith('Error')) dot.style.background = '#ef4444';
+        else dot.style.background = '#f59e0b';
+      }
+      // Keep the dot, update text after it
+      if (dot) {
+        this.status.innerHTML = '';
+        this.status.appendChild(dot);
+        this.status.append(' ' + message);
+      } else {
+        this.status.textContent = message;
+      }
+    }
+  }
+  
+  // Initialize all PyodideRunner instances on the page
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.pyodide-runner').forEach(container => {
+      new PyodideRunner(container);
+    });
+  });
+</script>

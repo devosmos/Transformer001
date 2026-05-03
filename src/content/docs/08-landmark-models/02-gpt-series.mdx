@@ -1,0 +1,283 @@
+---
+title: "GPT Series: Scaling Language Models"
+description: From GPT-1 to GPT-4 — how scaling decoder-only transformers created general-purpose AI
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# The GPT Series
+
+OpenAI's GPT (Generative Pre-trained Transformer) series demonstrated that **scaling up decoder-only transformers** with more data and parameters leads to increasingly capable AI systems, culminating in models that can pass professional exams and write code.
+
+## The GPT Philosophy
+
+Unlike BERT's "understand then classify" approach, GPT follows a different philosophy:
+
+> **Language modeling (predicting the next token) is all you need.**
+
+If a model can predict the next word well enough, it implicitly learns grammar, facts, reasoning, and even coding ability.
+
+## GPT-1 (June 2018): Generative Pre-training
+
+### Paper: [Improving Language Understanding by Generative Pre-Training](https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf)
+
+| Parameter | Value |
+|-----------|-------|
+| Architecture | Decoder-only transformer |
+| Layers | 12 |
+| Hidden size | 768 |
+| Attention heads | 12 |
+| Parameters | **117M** |
+| Training data | BookCorpus (7,000 books, ~1B words) |
+| Context window | 512 tokens |
+
+GPT-1's key insight: pre-train a language model, then fine-tune for specific tasks.
+
+```python
+def gpt1_language_modeling():
+    """GPT-1's training objective: predict the next token"""
+    
+    tokens = ["The", "transformer", "model", "processes", "text"]
+    
+    print("GPT-1 Language Modeling Objective:\n")
+    print("Given a sequence, predict each next token:\n")
+    
+    for i in range(1, len(tokens)):
+        context = tokens[:i]
+        target = tokens[i]
+        print(f"  Input:  {' '.join(context)}")
+        print(f"  Target: {target}")
+        print()
+    
+    print("Loss = cross-entropy between predicted and actual next token")
+    print("L(U) = -Σ log P(uᵢ | uᵢ₋₁, ..., uᵢ₋ₖ)")
+
+gpt1_language_modeling()
+```
+
+## GPT-2 (February 2019): Zero-Shot Transfer
+
+### Paper: [Language Models are Unsupervised Multitask Learners](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
+
+| Parameter | GPT-2 Small | GPT-2 Medium | GPT-2 Large | GPT-2 XL |
+|-----------|------------|-------------|------------|----------|
+| Parameters | 124M | 345M | 774M | **1.5B** |
+| Layers | 12 | 24 | 36 | 48 |
+| Hidden size | 768 | 1024 | 1280 | 1600 |
+| Context | 1024 | 1024 | 1024 | 1024 |
+
+GPT-2's breakthrough: **no fine-tuning needed**. The model could perform tasks zero-shot by simply prompting it:
+
+```python
+def gpt2_zero_shot():
+    """GPT-2 performs tasks through prompting, not fine-tuning"""
+    
+    examples = [
+        {
+            "task": "Translation",
+            "prompt": "Translate English to French:\nThe cat sat on the mat =",
+            "expected": "Le chat était assis sur le tapis",
+        },
+        {
+            "task": "Summarization",
+            "prompt": "Article: The transformer architecture was introduced in 2017...\nTL;DR:",
+            "expected": "Transformers replaced RNNs for NLP tasks.",
+        },
+        {
+            "task": "Question Answering",
+            "prompt": "Q: Who wrote Attention Is All You Need?\nA:",
+            "expected": "Vaswani et al. at Google",
+        }
+    ]
+    
+    print("GPT-2 Zero-Shot Task Transfer:\n")
+    for ex in examples:
+        print(f"  [{ex['task']}]")
+        print(f"  Prompt:   '{ex['prompt']}'")
+        print(f"  Output:   '{ex['expected']}'")
+        print(f"  → No task-specific training!\n")
+    
+    print("Key insight: a good enough language model can do")
+    print("ANYTHING if you phrase it as text completion.")
+
+gpt2_zero_shot()
+```
+
+:::note[Controversial Release]
+OpenAI initially withheld GPT-2's full model, calling it "too dangerous to release" due to potential misuse for generating fake text. They later released all model sizes.
+:::
+
+## GPT-3 (June 2020): The Scaling Revolution
+
+### Paper: [Language Models are Few-Shot Learners](https://arxiv.org/abs/2005.14165)
+
+| Parameter | Value |
+|-----------|-------|
+| Parameters | **175 billion** |
+| Layers | 96 |
+| Hidden size | 12,288 |
+| Attention heads | 96 |
+| Context window | 2,048 tokens |
+| Training data | 570 GB of filtered text |
+| Training cost | ~$4.6M in compute |
+
+GPT-3 was 100× larger than GPT-2 and demonstrated **in-context learning**:
+
+```python
+def gpt3_in_context_learning():
+    """GPT-3's key capability: learn from examples in the prompt"""
+    
+    print("In-Context Learning Paradigms:\n")
+    
+    modes = [
+        {
+            "name": "Zero-shot",
+            "prompt": "Translate English to French:\ncat →",
+            "desc": "No examples, just the task description"
+        },
+        {
+            "name": "One-shot",
+            "prompt": "Translate English to French:\ndog → chien\ncat →",
+            "desc": "One example before the query"
+        },
+        {
+            "name": "Few-shot",
+            "prompt": "Translate English to French:\ndog → chien\nhouse → maison\ncar → voiture\ncat →",
+            "desc": "Several examples demonstrate the pattern"
+        }
+    ]
+    
+    for mode in modes:
+        print(f"  {mode['name']}:")
+        print(f"    {mode['desc']}")
+        print(f"    Prompt: \"{mode['prompt']}\"")
+        print()
+    
+    print("GPT-3 improves dramatically with more examples!")
+    print("No gradient updates — learning happens purely in the forward pass.")
+
+gpt3_in_context_learning()
+```
+
+### The Scaling Laws Discovery
+
+GPT-3 confirmed crucial **scaling laws**: performance improves predictably with more parameters, data, and compute:
+
+```python
+import numpy as np
+
+def scaling_laws():
+    """Demonstrate the power-law relationship in scaling"""
+    
+    models = [
+        ("GPT-1",   0.117, 1.0,    2018),
+        ("GPT-2",   1.5,   8.0,    2019),
+        ("GPT-3",   175,   570,    2020),
+        ("GPT-4*",  1800,  13000,  2023),  # estimated
+    ]
+    
+    print("GPT Scaling Trajectory:\n")
+    print(f"{'Model':<10} {'Params':>12} {'Data (GB)':>12} {'Year':>6}")
+    print("-" * 42)
+    
+    for name, params, data, year in models:
+        params_str = f"{params:.1f}B" if params >= 1 else f"{params*1000:.0f}M"
+        print(f"{name:<10} {params_str:>12} {data:>10.0f} GB {year:>6}")
+    
+    print(f"\n* GPT-4 parameters are estimated (not officially disclosed)")
+    print(f"\nEach generation: ~100× more parameters, ~10× more data")
+    print(f"Performance scales as a power law: L ∝ N^(-α)")
+
+scaling_laws()
+```
+
+## GPT-4 (March 2023): Multimodal Intelligence
+
+GPT-4 is believed to be a **mixture-of-experts (MoE)** model, though OpenAI has not confirmed architecture details.
+
+Key capabilities:
+- **Multimodal**: processes both text and images
+- **128K context window**: can process ~300 pages of text
+- **Passes professional exams**: bar exam (90th percentile), SAT (93rd percentile)
+- **Code generation**: competitive with human programmers
+
+```python
+def gpt_evolution_comparison():
+    """Compare capabilities across GPT generations"""
+    
+    capabilities = [
+        ("Basic text generation", "✓", "✓", "✓", "✓"),
+        ("Zero-shot task transfer", "~", "✓", "✓", "✓"),
+        ("Few-shot learning", "✗", "~", "✓", "✓"),
+        ("Code generation", "✗", "~", "✓", "✓"),
+        ("Complex reasoning", "✗", "✗", "~", "✓"),
+        ("Image understanding", "✗", "✗", "✗", "✓"),
+        ("Long context (128K)", "✗", "✗", "✗", "✓"),
+        ("Tool use", "✗", "✗", "✗", "✓"),
+    ]
+    
+    print(f"{'Capability':<26} {'GPT-1':>6} {'GPT-2':>6} {'GPT-3':>6} {'GPT-4':>6}")
+    print("-" * 56)
+    for cap, *scores in capabilities:
+        scores_str = "".join(f"{s:>6}" for s in scores)
+        print(f"{cap:<26}{scores_str}")
+    
+    print(f"\n✓ = strong  ~ = emerging  ✗ = absent")
+
+gpt_evolution_comparison()
+```
+
+## Key Architectural Innovations Across Versions
+
+| Innovation | First Appeared | Description |
+|-----------|---------------|-------------|
+| Pre-norm (LN before attention) | GPT-2 | More stable training |
+| Sparse attention | GPT-3 variants | Reduce O(n²) cost |
+| RLHF alignment | InstructGPT/ChatGPT | Align with human preferences |
+| Mixture of Experts | GPT-4 (rumored) | Route tokens to specialized sub-networks |
+| System prompts | ChatGPT | Steer behavior with instructions |
+
+## The ChatGPT Moment (November 2022)
+
+ChatGPT (based on GPT-3.5) made transformers accessible to everyone:
+
+```mermaid
+graph TB
+    GPT3["GPT-3<br/>(175B, June 2020)"]
+    SFT["Supervised Fine-Tuning<br/>on human demonstrations"]
+    RM["Reward Model<br/>trained on human preferences"]
+    PPO["PPO / RLHF<br/>optimization"]
+    CHAT["ChatGPT<br/>(Nov 2022)"]
+    
+    GPT3 --> SFT --> PPO
+    RM --> PPO --> CHAT
+    
+    style GPT3 fill:#94a3b8,stroke:#475569
+    style CHAT fill:#475569,stroke:#1e293b,color:#f8fafc
+```
+
+:::tip[RLHF]
+Reinforcement Learning from Human Feedback (RLHF) was the key technique that made GPT-3.5 conversational. It's covered in detail in Module 9: The Training Process.
+:::
+
+## Key Takeaways
+
+1. GPT uses a **decoder-only** architecture — pure autoregressive language modeling
+2. **Scaling** (parameters + data + compute) is the primary driver of capability improvements
+3. GPT-2 showed **zero-shot** transfer; GPT-3 showed **few-shot** learning
+4. **RLHF** (ChatGPT) transformed language models into conversational assistants
+5. GPT-4 is likely a **mixture-of-experts** model with multimodal capabilities
+6. The trend: bigger models, more data, better alignment → more capable AI
+
+## References
+
+- [Improving Language Understanding by Generative Pre-Training](https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf) (Radford et al., 2018)
+- [Language Models are Unsupervised Multitask Learners](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf) (Radford et al., 2019)
+- [Language Models are Few-Shot Learners](https://arxiv.org/abs/2005.14165) (Brown et al., 2020)
+- [GPT-4 Technical Report](https://arxiv.org/abs/2303.08774) (OpenAI, 2023)
+- [Training language models to follow instructions with human feedback](https://arxiv.org/abs/2203.02155) (Ouyang et al., 2022)
+
+---
+
+**Next**: [T5, LLaMA & Mistral →](/08-landmark-models/03-t5-llama-mistral/)  
+**Previous**: [← BERT](/08-landmark-models/01-bert/)

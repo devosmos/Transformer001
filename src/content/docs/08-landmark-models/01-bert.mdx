@@ -1,0 +1,318 @@
+---
+title: "BERT: Bidirectional Representations"
+description: How BERT revolutionized NLP by learning deep bidirectional representations through masked language modeling
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# BERT: Bidirectional Encoder Representations from Transformers
+
+Published by Google AI in October 2018, **BERT** demonstrated that pre-training a transformer encoder on unlabeled text, then fine-tuning on specific tasks, could achieve state-of-the-art results across virtually all NLP benchmarks.
+
+### Paper: [BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding](https://arxiv.org/abs/1810.04805)
+
+## Why BERT Mattered
+
+Before BERT, NLP practitioners trained task-specific models from scratch. BERT introduced the **pre-train, then fine-tune** paradigm:
+
+```mermaid
+graph LR
+    subgraph "Pre-training (unsupervised)"
+        D["Massive<br/>Text Corpus"] --> PT["Train on<br/>MLM + NSP"]
+    end
+    
+    subgraph "Fine-tuning (supervised)"
+        PT --> FT1["Sentiment<br/>Analysis"]
+        PT --> FT2["Question<br/>Answering"]
+        PT --> FT3["Named Entity<br/>Recognition"]
+        PT --> FT4["Text<br/>Classification"]
+    end
+    
+    style PT fill:#475569,stroke:#1e293b,color:#f8fafc
+```
+
+## Architecture
+
+BERT uses **only the encoder** from the transformer — no decoder:
+
+| Parameter | BERT-Base | BERT-Large |
+|-----------|-----------|------------|
+| Layers | 12 | 24 |
+| Hidden size ($d_{model}$) | 768 | 1024 |
+| Attention heads | 12 | 16 |
+| Parameters | 110M | 340M |
+| Training data | 3.3B words | 3.3B words |
+| Training time | 4 days on 16 TPUs | 4 days on 64 TPUs |
+
+## Pre-training Objective 1: Masked Language Modeling (MLM)
+
+BERT's key innovation: randomly **mask** 15% of tokens and train the model to predict them:
+
+```python
+import numpy as np
+
+def masked_language_modeling(tokens, mask_prob=0.15):
+    """
+    BERT's MLM: randomly mask tokens and predict them.
+    
+    Of the 15% selected tokens:
+      - 80% → replaced with [MASK]
+      - 10% → replaced with random token
+      - 10% → kept unchanged
+    """
+    vocab = ["the", "cat", "sat", "on", "mat", "dog", "ran", "by", "a", "big"]
+    
+    masked_tokens = tokens.copy()
+    labels = [None] * len(tokens)
+    
+    for i in range(len(tokens)):
+        if np.random.random() < mask_prob:
+            labels[i] = tokens[i]  # Remember original for loss
+            
+            r = np.random.random()
+            if r < 0.8:
+                masked_tokens[i] = "[MASK]"      # 80%: mask token
+            elif r < 0.9:
+                masked_tokens[i] = np.random.choice(vocab)  # 10%: random
+            # else: 10% keep original
+    
+    return masked_tokens, labels
+
+np.random.seed(42)
+tokens = ["the", "cat", "sat", "on", "the", "big", "mat"]
+
+print("Masked Language Modeling (MLM):\n")
+for trial in range(3):
+    np.random.seed(trial)
+    masked, labels = masked_language_modeling(tokens)
+    
+    print(f"  Original: {tokens}")
+    print(f"  Masked:   {masked}")
+    targets = [(i, l) for i, l in enumerate(labels) if l is not None]
+    if targets:
+        print(f"  Predict:  {targets}")
+    print()
+
+print("The model learns bidirectional context:")
+print("  '[MASK] cat sat' → both left AND right context inform prediction")
+print("  This is impossible with left-to-right language models (GPT)!")
+```
+
+### Why Bidirectional Matters
+
+GPT-style models only see **left context**:
+- "The cat `___`" → must predict based on "The cat" only
+
+BERT sees **both directions**:
+- "The `___` sat on the mat" → "cat" is predicted using both "The" and "sat on the mat"
+
+```python
+def compare_context():
+    sentence = ["The", "cat", "sat", "on", "the", "mat"]
+    target_idx = 1  # predicting "cat"
+    
+    print(f"Predicting position {target_idx} ('{sentence[target_idx]}'):\n")
+    
+    # GPT: left-to-right only
+    left = sentence[:target_idx]
+    print(f"  GPT (left context only):  {left} → ???")
+    print(f"    Only sees: 'The'")
+    
+    # BERT: bidirectional
+    context = sentence[:target_idx] + ["[MASK]"] + sentence[target_idx+1:]
+    print(f"  BERT (bidirectional):     {context}")
+    print(f"    Sees: 'The' + 'sat on the mat'")
+    print(f"    Much more information to predict 'cat'!")
+
+compare_context()
+```
+
+## Pre-training Objective 2: Next Sentence Prediction (NSP)
+
+BERT also learns to predict whether sentence B follows sentence A:
+
+```python
+import numpy as np
+
+def next_sentence_prediction():
+    """NSP: binary classification — does B follow A?"""
+    
+    examples = [
+        {
+            "A": "The cat sat on the mat.",
+            "B": "It purred contentedly.",
+            "label": "IsNext",
+            "reason": "B is the actual next sentence"
+        },
+        {
+            "A": "The cat sat on the mat.",
+            "B": "Stock prices rose 5% today.",
+            "label": "NotNext", 
+            "reason": "Random sentence from corpus"
+        }
+    ]
+    
+    print("Next Sentence Prediction (NSP):\n")
+    for ex in examples:
+        print(f"  Sentence A: '{ex['A']}'")
+        print(f"  Sentence B: '{ex['B']}'")
+        print(f"  Label: {ex['label']} ({ex['reason']})")
+        print()
+    
+    print("Input format: [CLS] Sentence A [SEP] Sentence B [SEP]")
+    print("The [CLS] token's output is used for the binary classification")
+
+next_sentence_prediction()
+```
+
+:::note[NSP Controversy]
+Later research (RoBERTa, 2019) showed that NSP **doesn't help** and can even hurt performance. RoBERTa dropped NSP entirely and focused only on MLM with longer sequences.
+:::
+
+## BERT Input Representation
+
+BERT's input combines three embeddings:
+
+```python
+import numpy as np
+
+def bert_input_representation():
+    """BERT combines token + segment + position embeddings"""
+    
+    tokens = ["[CLS]", "the", "cat", "sat", "[SEP]", "it", "purred", "[SEP]"]
+    token_ids = [101, 1996, 4937, 2938, 102, 2009, 26451, 102]
+    segment_ids = [0, 0, 0, 0, 0, 1, 1, 1]  # 0=sentence A, 1=sentence B
+    position_ids = list(range(len(tokens)))
+    
+    print("BERT Input = Token Embedding + Segment Embedding + Position Embedding\n")
+    
+    print(f"{'Token':<10} {'Token ID':>8} {'Segment':>8} {'Position':>8}")
+    print("-" * 38)
+    for i in range(len(tokens)):
+        print(f"{tokens[i]:<10} {token_ids[i]:>8} {segment_ids[i]:>8} {position_ids[i]:>8}")
+    
+    # Simulate embeddings
+    d = 8  # tiny embedding for demo
+    np.random.seed(42)
+    
+    token_emb = np.random.randn(len(tokens), d) * 0.02
+    segment_emb = np.random.randn(2, d) * 0.02  # Only 2 segments
+    position_emb = np.random.randn(512, d) * 0.02
+    
+    # Combine
+    final = token_emb.copy()
+    for i in range(len(tokens)):
+        final[i] += segment_emb[segment_ids[i]]
+        final[i] += position_emb[position_ids[i]]
+    
+    print(f"\nEach token → {d}-dim vector (in real BERT: 768-dim)")
+
+bert_input_representation()
+```
+
+## Fine-Tuning BERT
+
+The same pre-trained BERT can be fine-tuned for many tasks by adding a small task-specific layer:
+
+```mermaid
+graph TB
+    subgraph "Classification"
+        C1["[CLS] I love this movie [SEP]"] --> CB["BERT Encoder"]
+        CB --> CC["[CLS] hidden state"]
+        CC --> CL["Linear → Positive/Negative"]
+    end
+    
+    subgraph "Token Classification (NER)"
+        N1["[CLS] John lives in Paris [SEP]"] --> NB["BERT Encoder"]
+        NB --> NC["All token hidden states"]
+        NC --> NL["Linear → B-PER, O, O, B-LOC, O"]
+    end
+    
+    subgraph "Question Answering"
+        Q1["[CLS] Question [SEP] Context [SEP]"] --> QB["BERT Encoder"]
+        QB --> QC["Context token states"]
+        QC --> QL["Linear → Start/End positions"]
+    end
+
+    style CB fill:#475569,stroke:#1e293b,color:#f8fafc
+    style NB fill:#475569,stroke:#1e293b,color:#f8fafc
+    style QB fill:#475569,stroke:#1e293b,color:#f8fafc
+```
+
+```python
+def fine_tuning_example():
+    """Conceptual code for fine-tuning BERT"""
+    print("Fine-tuning BERT (PyTorch pseudocode):\n")
+    
+    code = '''
+# Sentiment Classification
+from transformers import BertForSequenceClassification
+
+# Load pre-trained BERT + add classification head
+model = BertForSequenceClassification.from_pretrained(
+    "bert-base-uncased",
+    num_labels=2  # positive / negative
+)
+
+# Fine-tune on your labeled data
+optimizer = torch.optim.AdamW(model.parameters(), lr=2e-5)
+
+for batch in train_dataloader:
+    outputs = model(
+        input_ids=batch["input_ids"],
+        attention_mask=batch["attention_mask"],
+        labels=batch["labels"]
+    )
+    loss = outputs.loss
+    loss.backward()
+    optimizer.step()
+# Typically converges in 2-4 epochs!
+'''
+    print(code)
+    
+    print("BERT fine-tuning is fast because the model already")
+    print("understands language — it just needs task-specific adaptation.")
+
+fine_tuning_example()
+```
+
+## BERT's Impact
+
+BERT set new state-of-the-art on **11 NLP tasks simultaneously**:
+
+| Task | Previous SOTA | BERT | Improvement |
+|------|-------------|------|-------------|
+| MNLI (NLI) | 80.6% | 86.7% | +6.1% |
+| QQP (Paraphrase) | 66.1% | 72.1% | +6.0% |
+| SQuAD 1.1 (QA) | 91.7 F1 | 93.2 F1 | +1.5 |
+| SQuAD 2.0 (QA) | 66.2 F1 | 83.1 F1 | +16.9 |
+
+## BERT Family
+
+| Model | Year | Key Innovation |
+|-------|------|---------------|
+| **BERT** | 2018 | MLM + NSP pre-training |
+| **RoBERTa** | 2019 | Removed NSP, more data, longer training |
+| **ALBERT** | 2019 | Parameter sharing, factorized embeddings |
+| **DistilBERT** | 2019 | Knowledge distillation → 60% size, 97% performance |
+| **ELECTRA** | 2020 | Replaced tokens detection (more efficient) |
+| **DeBERTa** | 2020 | Disentangled attention + enhanced mask decoder |
+
+## Key Takeaways
+
+1. BERT uses **only the encoder** — bidirectional self-attention
+2. **Masked Language Modeling** forces the model to learn contextual representations
+3. The **pre-train → fine-tune** paradigm democratized NLP
+4. BERT excels at **understanding** tasks (classification, QA, NER)
+5. **110M parameters** (BERT-Base) — tiny by today's standards but revolutionary in 2018
+
+## References
+
+- [BERT: Pre-training of Deep Bidirectional Transformers](https://arxiv.org/abs/1810.04805) (Devlin et al., 2018)
+- [RoBERTa: A Robustly Optimized BERT Pretraining Approach](https://arxiv.org/abs/1907.11692) (Liu et al., 2019)
+- [ALBERT: A Lite BERT](https://arxiv.org/abs/1909.11942) (Lan et al., 2019)
+
+---
+
+**Next**: [GPT Series →](/08-landmark-models/02-gpt-series/)  
+**Previous**: [← Tokenization & Embeddings](/07-tokenization/)

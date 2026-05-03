@@ -1,0 +1,439 @@
+---
+title: Tokenization & Embeddings
+description: How text becomes numbers — from characters to subword tokens to embedding vectors
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+# Tokenization & Embeddings
+
+Before a transformer can process text, it must convert words into numbers. This seemingly simple step has profound implications for model performance.
+
+## Why Tokenization Matters
+
+Transformers don't see text — they see **sequences of integers**. The tokenization strategy determines:
+- **Vocabulary size** → model size and memory usage
+- **Sequence length** → computational cost ($O(n^2)$ in attention)
+- **Handling of rare words** → robustness and multilingual capability
+
+## Tokenization Strategies
+
+### Word-Level Tokenization
+
+The simplest approach: one token per word.
+
+```python
+text = "The transformer architecture revolutionized NLP"
+tokens = text.split()
+vocab = {word: i for i, word in enumerate(sorted(set(tokens)))}
+
+print("Word-level tokenization:")
+print(f"  Text:   '{text}'")
+print(f"  Tokens: {tokens}")
+print(f"  IDs:    {[vocab[t] for t in tokens]}")
+print(f"  Vocab needed: {len(vocab)} entries")
+print(f"\nProblem: what about 'transformers' or 'Transformer'?")
+print(f"  → Unknown token (OOV)! Each form needs its own entry.")
+```
+
+**Problems:**
+- Vocabulary explodes (English has 170,000+ words)
+- Can't handle unseen words, typos, or new terms
+- Morphological variants ("run", "running", "runs") are unrelated
+
+### Character-Level Tokenization
+
+Go to the other extreme: one token per character.
+
+```python
+text = "transformer"
+tokens = list(text)
+print(f"Character-level: {tokens}")
+print(f"Vocab size: ~256 (ASCII) or ~65K (Unicode)")
+print(f"Sequence length: {len(tokens)} (vs 1 for word-level)")
+print(f"\nProblem: sequence 11× longer → 121× more attention compute!")
+```
+
+**Problems:**
+- Sequences become very long
+- Model must learn to compose characters into words
+- Inefficient use of the context window
+
+### Subword Tokenization — The Sweet Spot
+
+Modern transformers use **subword** tokenization: break words into meaningful pieces.
+
+"unhappiness" → ["un", "happiness"] or ["un", "happ", "iness"]
+
+This gives:
+- Small, fixed vocabulary (32K-100K tokens)
+- No unknown words — any word can be composed from subwords
+- Common words stay as one token; rare words get split
+
+## BPE: Byte-Pair Encoding
+
+**Used by**: GPT-2, GPT-3, GPT-4, LLaMA, Mistral
+
+BPE starts with individual characters and iteratively **merges the most frequent pair**:
+
+```python
+def learn_bpe(corpus, num_merges):
+    """
+    Simplified BPE training algorithm.
+    In practice, this runs on billions of tokens.
+    """
+    # Start: each word split into characters + end-of-word marker
+    # "low" → ['l', 'o', 'w', '</w>']
+    words = {}
+    for word in corpus.split():
+        chars = list(word) + ['</w>']
+        key = ' '.join(chars)
+        words[key] = words.get(key, 0) + 1
+    
+    merges = []
+    
+    print("BPE Training Process:")
+    print(f"Initial vocabulary: {set(c for w in words for c in w.split())}\n")
+    
+    for i in range(num_merges):
+        # Count all adjacent pairs
+        pairs = {}
+        for word, count in words.items():
+            symbols = word.split()
+            for j in range(len(symbols) - 1):
+                pair = (symbols[j], symbols[j+1])
+                pairs[pair] = pairs.get(pair, 0) + count
+        
+        if not pairs:
+            break
+        
+        # Find most frequent pair
+        best_pair = max(pairs, key=pairs.get)
+        merges.append(best_pair)
+        
+        print(f"  Merge {i+1}: '{best_pair[0]}' + '{best_pair[1]}' → "
+              f"'{best_pair[0] + best_pair[1]}' (freq: {pairs[best_pair]})")
+        
+        # Apply merge to all words
+        new_words = {}
+        bigram = ' '.join(best_pair)
+        replacement = ''.join(best_pair)
+        for word, count in words.items():
+            new_word = word.replace(bigram, replacement)
+            new_words[new_word] = count
+        words = new_words
+    
+    print(f"\nAfter {num_merges} merges:")
+    for word, count in sorted(words.items()):
+        print(f"  {word} (×{count})")
+    
+    return merges
+
+# Train BPE on a tiny corpus
+corpus = "low low low low low lowest lowest newer newer newer newer wider wider wider"
+merges = learn_bpe(corpus, num_merges=10)
+```
+
+### BPE Tokenization (Applying Learned Merges)
+
+```python
+def apply_bpe(word, merges):
+    """Apply learned BPE merges to tokenize a new word"""
+    symbols = list(word) + ['</w>']
+    
+    steps = [symbols.copy()]
+    
+    for left, right in merges:
+        i = 0
+        while i < len(symbols) - 1:
+            if symbols[i] == left and symbols[i+1] == right:
+                symbols[i] = left + right
+                symbols.pop(i+1)
+            else:
+                i += 1
+        steps.append(symbols.copy())
+    
+    return symbols, steps
+
+# Tokenize new words using learned merges
+test_words = ["low", "lowest", "newer", "newest", "lower"]
+print("Applying BPE to new words:\n")
+
+for word in test_words:
+    tokens, steps = apply_bpe(word, merges)
+    print(f"  '{word}' → {tokens}")
+
+print(f"\n'newest' is never in training data, but BPE handles it")
+print(f"by reusing learned subwords!")
+```
+
+## WordPiece
+
+**Used by**: BERT, DistilBERT, ELECTRA
+
+Similar to BPE, but merges based on **likelihood improvement** rather than frequency:
+
+$$\text{score}(a, b) = \frac{P(ab)}{P(a) \cdot P(b)}$$
+
+This prefers merges that increase the language model's likelihood of the training data.
+
+```python
+def wordpiece_tokenize(word, vocab):
+    """
+    Simplified WordPiece tokenization (greedy longest-match).
+    In BERT, subword tokens use ## prefix.
+    """
+    tokens = []
+    start = 0
+    
+    while start < len(word):
+        end = len(word)
+        found = False
+        
+        while start < end:
+            substr = word[start:end]
+            if start > 0:
+                substr = "##" + substr  # Continuation marker
+            
+            if substr in vocab:
+                tokens.append(substr)
+                found = True
+                break
+            end -= 1
+        
+        if not found:
+            tokens.append("[UNK]")
+            start += 1
+        else:
+            start = end
+    
+    return tokens
+
+# BERT-style vocabulary (simplified)
+vocab = {
+    "un", "##happy", "##happi", "##ness", "##ing", 
+    "##ly", "##er", "##est", "##ed", "##s",
+    "transform", "##er", "model", "the", "is",
+    "token", "##ize", "##ization", "embed", "##ding",
+    "[UNK]", "[CLS]", "[SEP]", "[PAD]", "[MASK]"
+}
+
+test_words = ["transformer", "tokenization", "unhappiness", "embedding", "models"]
+print("WordPiece tokenization (BERT-style):\n")
+for word in test_words:
+    tokens = wordpiece_tokenize(word, vocab)
+    print(f"  '{word}' → {tokens}")
+```
+
+## SentencePiece
+
+**Used by**: T5, LLaMA, ALBERT, XLNet, Mistral
+
+Language-agnostic: works on raw text including spaces (represented as ▁):
+
+```python
+def sentencepiece_demo():
+    """SentencePiece treats the input as raw bytes — no pre-tokenization"""
+    
+    # SentencePiece uses ▁ (U+2581) to represent spaces
+    examples = [
+        ("Hello world", ["▁Hello", "▁world"]),
+        ("unhappiness", ["▁un", "happi", "ness"]),
+        ("New York City", ["▁New", "▁York", "▁City"]),
+        ("transformer", ["▁transform", "er"]),
+        ("GPT-4 is great", ["▁G", "PT", "-", "4", "▁is", "▁great"]),
+    ]
+    
+    print("SentencePiece tokenization:\n")
+    for text, tokens in examples:
+        print(f"  '{text}'")
+        print(f"    → {tokens}")
+        # Show that joining recovers original
+        recovered = ''.join(tokens).replace('▁', ' ').strip()
+        print(f"    ✓ Recovers: '{recovered}'")
+        print()
+    
+    print("Key advantage: works on ANY language without pre-tokenization")
+    print("Chinese: '我喜欢猫' → ['▁我', '喜欢', '猫']")
+    print("Arabic:  'مرحبا' → ['▁', 'مر', 'حبا']")
+
+sentencepiece_demo()
+```
+
+## Token Vocabulary Comparison
+
+| Tokenizer | Used By | Vocab Size | Special Tokens |
+|-----------|---------|-----------|----------------|
+| BPE | GPT-2 | 50,257 | `<\|endoftext\|>` |
+| BPE (tiktoken) | GPT-4 | 100,256 | `<\|endoftext\|>`, `<\|im_start\|>` |
+| WordPiece | BERT | 30,522 | `[CLS]`, `[SEP]`, `[MASK]`, `[PAD]` |
+| SentencePiece | LLaMA | 32,000 | `<s>`, `</s>`, `<unk>` |
+| SentencePiece | LLaMA 3 | 128,256 | `<s>`, `</s>` |
+
+## From Tokens to Embeddings
+
+After tokenization, each token ID is mapped to a **dense vector** via an embedding layer:
+
+$$\text{embedding}(token_i) = E[token_i] \in \mathbb{R}^{d_{model}}$$
+
+```python
+import numpy as np
+
+class TokenEmbedding:
+    def __init__(self, vocab_size, d_model):
+        # Each row is a learned embedding vector
+        self.embedding_matrix = np.random.randn(vocab_size, d_model) * 0.02
+        self.d_model = d_model
+    
+    def embed(self, token_ids):
+        """Look up embedding vectors for token IDs"""
+        return self.embedding_matrix[token_ids]
+
+# Example: vocab of 50K, embedding dim 512
+vocab_size = 50000
+d_model = 512
+
+embedding = TokenEmbedding(vocab_size, d_model)
+
+# Token IDs (from tokenizer)
+token_ids = np.array([1234, 5678, 42, 9999, 100])
+tokens = ["The", "transform", "##er", "model", "is"]
+
+vectors = embedding.embed(token_ids)
+
+print(f"Embedding matrix: {embedding.embedding_matrix.shape}")
+print(f"  = {vocab_size:,} tokens × {d_model} dimensions")
+print(f"  = {vocab_size * d_model:,} parameters ({vocab_size * d_model * 4 / 1e6:.1f} MB in float32)")
+print(f"\nToken embeddings:")
+for i, (tok, tid) in enumerate(zip(tokens, token_ids)):
+    vec = vectors[i]
+    print(f"  '{tok}' (id={tid}): [{vec[0]:.3f}, {vec[1]:.3f}, ... {vec[-1]:.3f}]")
+```
+
+## Positional Embeddings
+
+Since transformers have no recurrence, position must be explicitly encoded. Two approaches:
+
+### Sinusoidal (Original Transformer)
+
+Fixed mathematical function — no learned parameters:
+
+$$PE_{pos, 2i} = \sin(pos / 10000^{2i/d_{model}})$$
+$$PE_{pos, 2i+1} = \cos(pos / 10000^{2i/d_{model}})$$
+
+### Learned (BERT, GPT)
+
+Treat positions as tokens with their own embedding table:
+
+```python
+import numpy as np
+
+class PositionalEmbedding:
+    """Learned positional embeddings (used in GPT, BERT)"""
+    def __init__(self, max_seq_len, d_model):
+        # Learned: each position has its own vector
+        self.position_embeddings = np.random.randn(max_seq_len, d_model) * 0.02
+    
+    def forward(self, seq_len):
+        return self.position_embeddings[:seq_len]
+
+class SinusoidalPositionalEncoding:
+    """Fixed sinusoidal encoding (original transformer)"""
+    def __init__(self, max_seq_len, d_model):
+        pe = np.zeros((max_seq_len, d_model))
+        position = np.arange(max_seq_len)[:, np.newaxis]
+        div_term = np.exp(np.arange(0, d_model, 2) * -(np.log(10000.0) / d_model))
+        pe[:, 0::2] = np.sin(position * div_term)
+        pe[:, 1::2] = np.cos(position * div_term)
+        self.pe = pe
+    
+    def forward(self, seq_len):
+        return self.pe[:seq_len]
+
+d_model = 64
+
+# Compare
+learned = PositionalEmbedding(512, d_model)
+sinusoidal = SinusoidalPositionalEncoding(512, d_model)
+
+print("Positional encoding comparison:\n")
+print(f"  Learned:     {512 * d_model:,} parameters")
+print(f"  Sinusoidal:  0 parameters (computed)")
+
+# Show that nearby positions are more similar
+sin_pe = sinusoidal.forward(100)
+print(f"\nSinusoidal — cosine similarity between positions:")
+for dist in [1, 5, 10, 50]:
+    cos_sim = np.dot(sin_pe[0], sin_pe[dist]) / (
+        np.linalg.norm(sin_pe[0]) * np.linalg.norm(sin_pe[dist]))
+    print(f"  pos 0 vs pos {dist:>2}: {cos_sim:>7.4f}")
+```
+
+## The Complete Input Pipeline
+
+```python
+import numpy as np
+
+def complete_input_pipeline(text, d_model=64):
+    """The full journey from text to transformer input"""
+    
+    print(f"Input text: '{text}'\n")
+    
+    # Step 1: Tokenization
+    # (Simplified — real tokenizers use BPE/WordPiece)
+    vocab = {"<cls>": 0, "the": 1, "transform": 2, "##er": 3, 
+             "model": 4, "is": 5, "powerful": 6, "<sep>": 7}
+    tokens = ["<cls>", "the", "transform", "##er", "model", "is", "powerful", "<sep>"]
+    token_ids = [vocab[t] for t in tokens]
+    
+    print(f"Step 1 — Tokenize:")
+    print(f"  Tokens: {tokens}")
+    print(f"  IDs:    {token_ids}")
+    
+    # Step 2: Token embeddings
+    embedding_matrix = np.random.randn(len(vocab), d_model) * 0.02
+    token_embeddings = embedding_matrix[token_ids]
+    
+    print(f"\nStep 2 — Token embeddings: {token_embeddings.shape}")
+    
+    # Step 3: Positional encodings
+    seq_len = len(tokens)
+    pe = np.zeros((seq_len, d_model))
+    position = np.arange(seq_len)[:, np.newaxis]
+    div_term = np.exp(np.arange(0, d_model, 2) * -(np.log(10000.0) / d_model))
+    pe[:, 0::2] = np.sin(position * div_term)
+    pe[:, 1::2] = np.cos(position * div_term)
+    
+    print(f"Step 3 — Positional encoding: {pe.shape}")
+    
+    # Step 4: Combine
+    transformer_input = token_embeddings + pe
+    
+    print(f"\nStep 4 — Final input: {transformer_input.shape}")
+    print(f"  = token_embeddings + positional_encoding")
+    print(f"  Each of {seq_len} tokens is a {d_model}-dim vector")
+    print(f"\n  Ready for the transformer!")
+
+complete_input_pipeline("The transformer model is powerful")
+```
+
+## Key Takeaways
+
+1. **Subword tokenization** (BPE, WordPiece, SentencePiece) balances vocabulary size and sequence length
+2. **BPE** merges the most frequent character pairs; used by GPT family
+3. **WordPiece** merges based on likelihood improvement; used by BERT
+4. **SentencePiece** is language-agnostic and works on raw bytes
+5. **Embeddings** map token IDs to dense vectors that encode meaning
+6. **Positional information** must be added explicitly (sinusoidal or learned)
+
+## References
+
+- [Neural Machine Translation of Rare Words with Subword Units](https://arxiv.org/abs/1508.07909) (Sennrich et al., 2016) — BPE
+- [Google's Neural Machine Translation System](https://arxiv.org/abs/1609.08144) (Wu et al., 2016) — WordPiece
+- [SentencePiece: A simple and language independent subword tokenizer](https://arxiv.org/abs/1808.06226) (Kudo & Richardson, 2018)
+- [tiktoken](https://github.com/openai/tiktoken) — OpenAI's fast BPE tokenizer
+
+---
+
+**Next**: [Landmark Models — BERT →](/08-landmark-models/01-bert/)  
+**Previous**: [← Encoder-Decoder Deep Dive](/06-encoder-decoder/)

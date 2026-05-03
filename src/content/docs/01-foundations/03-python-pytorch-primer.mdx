@@ -1,0 +1,268 @@
+---
+title: Python & PyTorch Primer
+description: Get hands-on with the tools used to build and train transformers
+---
+
+# Python & PyTorch Primer
+
+This lesson introduces **PyTorch**, the dominant framework for building transformers. You'll learn the essential patterns used throughout this course and in real transformer implementations.
+
+## Why PyTorch?
+
+PyTorch is the framework behind nearly every major LLM:
+- **GPT-4, LLaMA, Mistral**: All built with PyTorch
+- **Hugging Face Transformers**: The largest model library, built on PyTorch
+- **Research standard**: 80%+ of ML papers use PyTorch
+
+## Tensors — PyTorch's Core Data Structure
+
+A **tensor** is a multi-dimensional array — the generalization of vectors and matrices:
+
+| Dimensions | Name | Example |
+|-----------|------|---------|
+| 0D | Scalar | `tensor(3.14)` |
+| 1D | Vector | `tensor([1, 2, 3])` — a token embedding |
+| 2D | Matrix | `tensor([[1,2],[3,4]])` — a batch of embeddings |
+| 3D | 3D Tensor | `tensor([[[...]]])` — batch × sequence × embedding |
+
+```python
+import torch
+
+# Creating tensors
+scalar = torch.tensor(3.14)
+vector = torch.tensor([1.0, 2.0, 3.0])
+matrix = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+tensor_3d = torch.randn(2, 4, 8)  # batch=2, seq_len=4, d_model=8
+
+print(f"Scalar: shape={scalar.shape}, value={scalar}")
+print(f"Vector: shape={vector.shape}")
+print(f"Matrix: shape={matrix.shape}")
+print(f"3D Tensor: shape={tensor_3d.shape}")
+
+# This is the shape you'll see constantly in transformers:
+# (batch_size, sequence_length, embedding_dimension)
+batch_size, seq_len, d_model = 32, 128, 512
+x = torch.randn(batch_size, seq_len, d_model)
+print(f"\nTypical transformer input: {x.shape}")
+print(f"  {batch_size} sentences")
+print(f"  {seq_len} tokens each")
+print(f"  {d_model}-dimensional embeddings")
+```
+
+## Essential Tensor Operations
+
+```python
+import torch
+
+# Matrix multiplication — the transformer's main operation
+A = torch.randn(3, 4)
+B = torch.randn(4, 5)
+C = A @ B  # or torch.matmul(A, B)
+print(f"A{list(A.shape)} @ B{list(B.shape)} = C{list(C.shape)}")
+
+# Transpose — used in Q @ K^T
+x = torch.randn(3, 5)
+x_t = x.T  # or x.transpose(0, 1)
+print(f"\nTranspose: {list(x.shape)} → {list(x_t.shape)}")
+
+# Reshape/View — reorganizing tensor dimensions
+x = torch.randn(2, 12)
+x_reshaped = x.view(2, 3, 4)  # Split last dim into 3 × 4
+print(f"Reshape: {list(x.shape)} → {list(x_reshaped.shape)}")
+
+# This pattern is used for multi-head attention:
+# (batch, seq_len, d_model) → (batch, num_heads, seq_len, d_head)
+batch, seq, d_model, n_heads = 2, 10, 64, 8
+d_head = d_model // n_heads  # 64 / 8 = 8
+
+x = torch.randn(batch, seq, d_model)
+x_multi = x.view(batch, seq, n_heads, d_head).transpose(1, 2)
+print(f"\nMulti-head reshape: {list(x.shape)} → {list(x_multi.shape)}")
+print(f"  (batch, seq, d_model) → (batch, heads, seq, d_head)")
+
+# Softmax — used in attention
+logits = torch.tensor([2.0, 1.0, 0.1])
+probs = torch.softmax(logits, dim=0)
+print(f"\nSoftmax: {logits} → {probs}")
+print(f"Sum: {probs.sum():.4f}")
+```
+
+## nn.Module — Building Blocks
+
+All PyTorch models inherit from `nn.Module`. This is the pattern used for every transformer component:
+
+```python
+import torch
+import torch.nn as nn
+
+class SimpleAttention(nn.Module):
+    def __init__(self, d_model):
+        super().__init__()
+        # Define learnable parameters as nn.Linear layers
+        self.W_q = nn.Linear(d_model, d_model, bias=False)
+        self.W_k = nn.Linear(d_model, d_model, bias=False)
+        self.W_v = nn.Linear(d_model, d_model, bias=False)
+    
+    def forward(self, x):
+        """
+        x: (batch_size, seq_len, d_model)
+        """
+        Q = self.W_q(x)  # (batch, seq, d_model)
+        K = self.W_k(x)  # (batch, seq, d_model)
+        V = self.W_v(x)  # (batch, seq, d_model)
+        
+        d_k = Q.shape[-1]
+        scores = (Q @ K.transpose(-2, -1)) / (d_k ** 0.5)
+        attention_weights = torch.softmax(scores, dim=-1)
+        output = attention_weights @ V
+        
+        return output
+
+# Create and use
+model = SimpleAttention(d_model=64)
+x = torch.randn(2, 10, 64)  # batch=2, seq=10, d=64
+output = model(x)
+print(f"Input:  {list(x.shape)}")
+print(f"Output: {list(output.shape)}")
+print(f"\nLearnable parameters:")
+for name, param in model.named_parameters():
+    print(f"  {name}: {list(param.shape)}")
+```
+
+## The Training Loop
+
+The standard PyTorch training pattern used for transformers:
+
+```python
+import torch
+import torch.nn as nn
+
+# Standard training loop structure
+model = SimpleAttention(d_model=64)
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
+loss_fn = nn.CrossEntropyLoss()
+
+# Training loop
+for epoch in range(num_epochs):
+    for batch in dataloader:
+        # 1. Forward pass
+        predictions = model(batch['input'])
+        
+        # 2. Compute loss
+        loss = loss_fn(predictions, batch['target'])
+        
+        # 3. Backward pass (compute gradients)
+        loss.backward()
+        
+        # 4. Update weights
+        optimizer.step()
+        
+        # 5. Reset gradients for next iteration
+        optimizer.zero_grad()
+    
+    print(f"Epoch {epoch}: Loss = {loss.item():.4f}")
+```
+
+## Autograd — Automatic Differentiation
+
+PyTorch automatically computes gradients — no manual backpropagation needed:
+
+```python
+import torch
+
+# PyTorch tracks operations for automatic gradient computation
+x = torch.tensor([2.0, 3.0], requires_grad=True)
+W = torch.tensor([[1.0, 2.0], [3.0, 4.0]], requires_grad=True)
+
+# Forward computation
+z = W @ x
+loss = z.sum()
+
+# Backward pass — PyTorch computes all gradients automatically
+loss.backward()
+
+print(f"x = {x}")
+print(f"W = {W}")
+print(f"z = W @ x = {z}")
+print(f"loss = sum(z) = {loss}")
+print(f"\n∂loss/∂x = {x.grad}")
+print(f"∂loss/∂W = {W.grad}")
+```
+
+## Key PyTorch Modules in Transformers
+
+| Module | Purpose | Transformer Usage |
+|--------|---------|-------------------|
+| `nn.Linear` | Matrix multiplication + bias | Q, K, V projections; feed-forward layers |
+| `nn.Embedding` | Lookup table (int → vector) | Token embeddings |
+| `nn.LayerNorm` | Normalize across features | After each sub-layer |
+| `nn.Dropout` | Randomly zero elements | Regularization |
+| `nn.Softmax` | Probability distribution | Attention weights |
+| `nn.CrossEntropyLoss` | Classification loss | Next-token prediction |
+
+```python
+import torch
+import torch.nn as nn
+
+# Token embedding: maps token IDs to vectors
+vocab_size = 50000
+d_model = 512
+embedding = nn.Embedding(vocab_size, d_model)
+
+token_ids = torch.tensor([42, 1337, 7])  # 3 token IDs
+vectors = embedding(token_ids)
+print(f"Token IDs: {token_ids}")
+print(f"Embeddings shape: {list(vectors.shape)}")
+print(f"Each token → {d_model}-dimensional vector")
+
+# Layer normalization
+layer_norm = nn.LayerNorm(d_model)
+x = torch.randn(2, 10, d_model)
+normalized = layer_norm(x)
+print(f"\nLayerNorm: mean ≈ 0, std ≈ 1")
+print(f"  Before: mean={x.mean():.4f}, std={x.std():.4f}")
+print(f"  After:  mean={normalized.mean():.4f}, std={normalized.std():.4f}")
+```
+
+## Hugging Face Transformers
+
+In practice, you'll often use the **Hugging Face Transformers** library instead of building from scratch:
+
+```python
+from transformers import AutoTokenizer, AutoModel
+
+# Load a pre-trained model in 3 lines
+tokenizer = AutoTokenizer.from_pretrained("bert-base-uncased")
+model = AutoModel.from_pretrained("bert-base-uncased")
+
+# Tokenize and run inference
+text = "Transformers are amazing!"
+inputs = tokenizer(text, return_tensors="pt")
+outputs = model(**inputs)
+
+print(f"Input text: '{text}'")
+print(f"Token IDs: {inputs['input_ids']}")
+print(f"Output shape: {list(outputs.last_hidden_state.shape)}")
+print(f"  → (batch=1, tokens={inputs['input_ids'].shape[1]}, d_model=768)")
+```
+
+## Key Takeaways
+
+1. **Tensors** are multi-dimensional arrays — transformer inputs are `(batch, seq_len, d_model)`
+2. **`nn.Module`** is the base class for all model components
+3. **Matrix multiplication** (`@`) is the core operation
+4. **Autograd** handles gradient computation automatically
+5. **`nn.Linear`** and **`nn.Embedding`** are the most common layers
+6. **Hugging Face** provides ready-made models for practical use
+
+:::note[NumPy → PyTorch]
+Everything you learned with NumPy translates directly. The main differences:
+- `np.array()` → `torch.tensor()`
+- `np.dot(A, B)` → `A @ B`
+- PyTorch adds GPU support and automatic gradients
+:::
+
+---
+
+**Next**: [RNNs & LSTMs →](/02-before-transformers/01-rnns-lstms/)  
+**Previous**: [← Neural Networks](/01-foundations/02-neural-networks/)
